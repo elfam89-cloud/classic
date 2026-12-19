@@ -4,8 +4,10 @@
 import { html, useRef, useState, useLayoutEffect } from '../lib.js';
 import { splitPitch } from '../engine/notation.js';
 
-const INK = '#221A2E';
-const MUTED = '#8C849B';
+const INK = '#16130F';
+const MUTED = '#7D7567';
+const STAFF = '#6E665A'; // 오선
+const TEXT_FONT = 'EB Garamond, Noto Serif KR, serif';
 const SYSTEM_HEIGHT = 226; // 큰보표 한 줄의 높이
 const BASS_OFFSET = 92; // 높은음자리표 줄에서 낮은음자리표 줄까지
 const LEFT = 20;
@@ -35,25 +37,30 @@ function buildNotes(VF, specs, clef, restBeats) {
     if (spec.finger) {
       const justify = clef === 'treble' ? VF.Annotation.VerticalJustify.TOP : VF.Annotation.VerticalJustify.BOTTOM;
       const finger = new VF.Annotation(spec.finger).setVerticalJustification(justify);
-      finger.setFont('Arial', 10, 'bold');
+      finger.setFont(TEXT_FONT, 11, '500');
       note.addModifier(finger, 0);
     }
     return { vf: note, spec };
   });
 }
 
-/** 악보를 그리고, 각 음표의 화면 위치와 SVG 요소를 돌려준다. */
-function drawScore(host, piece, timeline, width) {
+/**
+ * 악보를 그리고, 각 음표의 위치와 SVG 요소를 돌려준다.
+ * scale = 악보 크기 비율(폰에서는 조금 줄인다). 그릴 때는 줄이기 전의 크기로 계산하고, 화면에 놓을 때 비율을 곱한다.
+ */
+function drawScore(host, piece, timeline, cssWidth, scale) {
   const VF = window.Vex.Flow;
   host.innerHTML = '';
+  const width = Math.floor(cssWidth / scale);
 
   const perLine = Math.max(1, Math.min(4, Math.floor((width - 84) / 128)));
   const systemCount = Math.ceil(timeline.measureCount / perLine);
   const height = systemCount * SYSTEM_HEIGHT + 8;
 
   const renderer = new VF.Renderer(host, VF.Renderer.Backends.SVG);
-  renderer.resize(width, height);
+  renderer.resize(cssWidth, Math.ceil(height * scale));
   const ctx = renderer.getContext();
+  ctx.scale(scale, scale);
   ctx.setFillStyle(INK);
   ctx.setStrokeStyle(INK);
 
@@ -74,8 +81,8 @@ function drawScore(host, piece, timeline, width) {
       const last = m === timeline.measureCount - 1;
       const w = measureWidth + (first ? head : 0);
 
-      const treble = new VF.Stave(x, y, w);
-      const bass = new VF.Stave(x, y + BASS_OFFSET, w);
+      const treble = new VF.Stave(x, y, w, { fill_style: STAFF });
+      const bass = new VF.Stave(x, y + BASS_OFFSET, w, { fill_style: STAFF });
       if (first) {
         treble.addClef('treble');
         bass.addClef('bass');
@@ -101,7 +108,7 @@ function drawScore(host, piece, timeline, width) {
 
       // 마디 번호 (선생님 한마디가 "3마디"처럼 짚어 주기 때문에 모든 마디에 적는다)
       ctx.save();
-      ctx.setFont('Arial', 9, '');
+      ctx.setFont(TEXT_FONT, 11, '');
       ctx.setFillStyle(MUTED);
       ctx.fillText(String(m + 1), x + 3, y + 33);
       ctx.restore();
@@ -139,7 +146,7 @@ function drawScore(host, piece, timeline, width) {
       x += w;
     }
   }
-  return { notes, height };
+  return { notes, height: Math.ceil(height * scale), scale };
 }
 
 /**
@@ -147,10 +154,11 @@ function drawScore(host, piece, timeline, width) {
  *   piece: object, timeline: object,
  *   states: Record<string, 'ok'|'off'|'miss'>,  음표 key → 채점 결과
  *   current: string[],                           지금 칠 음표들의 key
- *   dimHand: 'rh'|'lh'|null                      연습하지 않는 손(흐리게)
+ *   dimHand: 'rh'|'lh'|null,                     연습하지 않는 손(흐리게)
+ *   scale?: number                               악보 크기 비율
  * }} props
  */
-export function ScoreView({ piece, timeline, states, current, dimHand }) {
+export function ScoreView({ piece, timeline, states, current, dimHand, scale = 1 }) {
   const wrapRef = useRef(null);
   const hostRef = useRef(null);
   const cursorRef = useRef(null);
@@ -158,6 +166,16 @@ export function ScoreView({ piece, timeline, states, current, dimHand }) {
   const lastSystem = useRef(-1);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(SYSTEM_HEIGHT);
+  const [fontsReady, setFontsReady] = useState(false);
+
+  // 손가락 번호와 마디 번호의 글꼴이 늦게 도착하면 한 번 다시 그린다.
+  useLayoutEffect(() => {
+    let alive = true;
+    document.fonts?.ready.then(() => alive && setFontsReady(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
@@ -188,22 +206,23 @@ export function ScoreView({ piece, timeline, states, current, dimHand }) {
       return;
     }
     cursor.hidden = false;
-    cursor.style.transform = `translate(${Math.round(anchor.x - 7)}px, ${anchor.system * SYSTEM_HEIGHT + 30}px)`;
+    const k = drawn.current.scale;
+    cursor.style.transform = `translate(${Math.round((anchor.x - 7) * k)}px, ${Math.round((anchor.system * SYSTEM_HEIGHT + 30) * k)}px) scale(${k})`;
     if (anchor.system !== lastSystem.current) {
       lastSystem.current = anchor.system;
       const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      wrapRef.current.scrollTo({ top: Math.max(0, anchor.system * SYSTEM_HEIGHT - 6), behavior: calm ? 'auto' : 'smooth' });
+      wrapRef.current.scrollTo({ top: Math.max(0, (anchor.system * SYSTEM_HEIGHT - 4) * k), behavior: calm ? 'auto' : 'smooth' });
     }
   };
 
   useLayoutEffect(() => {
     if (!width) return;
-    drawn.current = drawScore(hostRef.current, piece, timeline, width);
+    drawn.current = drawScore(hostRef.current, piece, timeline, width, scale);
     setHeight(drawn.current.height);
     lastSystem.current = -1;
     paint();
     placeCursor();
-  }, [piece, timeline, width]);
+  }, [piece, timeline, width, scale, fontsReady]);
 
   useLayoutEffect(paint, [states, current, dimHand]);
   useLayoutEffect(placeCursor, [current]);

@@ -67,6 +67,11 @@ function App({ startPiece }) {
   return html`<${Home} midi=${midi} onConnect=${connect} onOpen=${setPieceId} />`;
 }
 
+// 폰과 태블릿은 화면을 한 번 누른 뒤에야 소리를 낼 수 있다. 첫 터치에서 소리 장치를 미리 켜 둔다.
+for (const type of ['pointerup', 'touchend', 'click', 'keydown']) {
+  window.addEventListener(type, () => synth.ensure(), { once: true, passive: true });
+}
+
 // 자동 점검에서 건반 입력을 흉내 내기 위한 통로
 window.__dasi = { input };
 

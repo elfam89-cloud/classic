@@ -1,4 +1,5 @@
 // 화면 건반. 손가락(터치)이나 마우스로 누를 수 있고, 지금 눌린 건반과 다음에 칠 건반을 보여 준다.
+// 진짜 피아노를 연결해서 칠 때는 접어서 길잡이 띠로만 쓴다.
 
 import { html } from '../lib.js';
 import { isBlackKey, midiToSolfege } from '../engine/notation.js';
@@ -8,9 +9,12 @@ import { KEY_LABELS } from '../io/keys.js';
 const MIDDLE_C = 60;
 
 /**
- * @param {{low: number, high: number, pressed: Set<number>, hints: number[], flash: Record<number, string>}} props
+ * @param {{
+ *   low: number, high: number, pressed: Set<number>, hints: number[], flash: Record<number, string>,
+ *   mini: boolean, onToggleMini: () => void
+ * }} props
  */
-export function PianoKeys({ low, high, pressed, hints, flash }) {
+export function PianoKeys({ low, high, pressed, hints, flash, mini, onToggleMini }) {
   const whites = [];
   const blacks = [];
   for (let pitch = low; pitch <= high; pitch++) (isBlackKey(pitch) ? blacks : whites).push(pitch);
@@ -36,6 +40,7 @@ export function PianoKeys({ low, high, pressed, hints, flash }) {
         class=${classes.join(' ')}
         style=${style}
         aria-label=${midiToSolfege(pitch)}
+        data-pitch=${pitch}
         onPointerDown=${press(pitch)}
         onPointerUp=${release(pitch)}
         onPointerCancel=${release(pitch)}
@@ -48,13 +53,14 @@ export function PianoKeys({ low, high, pressed, hints, flash }) {
   };
 
   return html`
-    <div class="keyboard">
+    <div class=${`keyboard ${mini ? 'mini' : ''}`}>
+      <button type="button" class="kb-grab" aria-label=${mini ? '건반 펼치기' : '건반 접기'} aria-expanded=${!mini} onClick=${onToggleMini}></button>
       <div class="felt" aria-hidden="true"></div>
       <div class="keys" role="group" aria-label="건반">
         ${whites.map((pitch) => key(pitch, 'white', `width:${whiteWidth}%`))}
         ${blacks.map((pitch) => {
           const left = (whites.indexOf(pitch - 1) + 1) * whiteWidth;
-          return key(pitch, 'black', `left:${left}%;width:${whiteWidth * 0.62}%`);
+          return key(pitch, 'black', `left:${left}%;width:${whiteWidth * 0.6}%`);
         })}
       </div>
     </div>

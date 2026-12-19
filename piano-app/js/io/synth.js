@@ -19,6 +19,12 @@ class Synth {
       } catch {
         return false;
       }
+      // 아이폰은 무음 스위치가 켜져 있으면 웹 소리를 끈다. 악기 앱이므로 "재생" 종류로 알려 준다(지원하는 기기에서만).
+      try {
+        if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      } catch {
+        // 지원하지 않는 기기
+      }
       this.out = this.ctx.createGain();
       this.out.gain.value = 0.6;
       const limiter = this.ctx.createDynamicsCompressor();

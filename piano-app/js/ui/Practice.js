@@ -13,6 +13,8 @@ import { ScoreView } from './ScoreView.js';
 import { PianoKeys } from './PianoKeys.js';
 import { Result } from './Result.js';
 import { MidiButton } from './MidiPanel.js';
+import { ChevronLeft, ChevronRight, Tempo } from './icons.js';
+import { useViewport } from './viewport.js';
 
 const SPEEDS = [0.6, 0.8, 1];
 const HAND_LABELS = { both: '양손', rh: '오른손', lh: '왼손' };
@@ -41,10 +43,18 @@ export function Practice({ piece, midi, onConnect, onBack }) {
   const [speed, setSpeed] = useState(0.6);
   const [metronome, setMetronome] = useState(true);
   const [showHints, setShowHints] = useState(true);
-  // 처음 여는 곡은 포인트를 펼쳐서 보여 준다. 화면이 작으면 악보를 가리므로 접어 둔다.
-  const [lessonOpen, setLessonOpen] = useState(
-    () => store.piece(piece.id).runs === 0 && window.innerWidth >= 700 && window.innerHeight >= 720,
-  );
+  // 처음 여는 곡은 치기 전에 "이 곡의 포인트"를 먼저 보여 준다.
+  const [lessonOpen, setLessonOpen] = useState(() => store.piece(piece.id).runs === 0);
+  // 진짜 피아노로 칠 때 화면 건반은 길잡이 띠로 접어 둔다.
+  const [keysMini, setKeysMini] = useState(midi.status === 'connected');
+  useEffect(() => {
+    if (midi.status === 'connected') setKeysMini(true);
+  }, [midi.status]);
+
+  // 폰에서는 악보를 조금 줄여 한 화면에 더 많이 담는다.
+  const viewport = useViewport();
+  const narrow = viewport.w < 600;
+  const scoreScale = viewport.h < 480 ? 0.82 : narrow ? 0.9 : 1;
 
   const [phase, setPhase] = useState('idle'); // idle | countin | playing | demo | done
   const [states, setStates] = useState({});
@@ -64,11 +74,15 @@ export function Practice({ piece, midi, onConnect, onBack }) {
   live.current = { mode, speed, hands, metronome, selection };
   window.__dasi.session = session; // 자동 점검용
 
+  // 화면 건반의 범위. 폰 세로처럼 좁은 화면에서는 지금 연습하는 손이 쓰는 음역만 보여 줘서 건반을 크게 한다.
   const [low, high] = useMemo(() => {
-    const all = timeline.events.flatMap(targetPitches);
-    const floorC = (p) => p - (((p % 12) + 12) % 12);
-    return [Math.min(48, floorC(Math.min(...all))), Math.max(72, floorC(Math.max(...all)) + 12)];
-  }, [timeline]);
+    const downToC = (p) => p - (p % 12);
+    const upToC = (p) => (p % 12 === 0 ? p : downToC(p) + 12);
+    const span = (pitches) => [downToC(Math.min(...pitches)), upToC(Math.max(...pitches))];
+    if (narrow) return span(selection.targets.flatMap(targetPitches));
+    const [lo, hi] = span(timeline.events.flatMap(targetPitches));
+    return [Math.min(48, lo), Math.max(72, hi)];
+  }, [timeline, selection, narrow]);
 
   // ── 화면 표시 도우미 ──
 
@@ -348,6 +362,28 @@ export function Practice({ piece, midi, onConnect, onBack }) {
     };
   }, []);
 
+  // 연습 화면이 떠 있는 동안에는 기기 화면이 꺼지지 않게 한다. 지원하지 않는 기기에서는 조용히 넘어간다.
+  useEffect(() => {
+    let lock = null;
+    let closed = false;
+    const keepAwake = async () => {
+      try {
+        lock = (await navigator.wakeLock?.request('screen')) || null;
+        if (closed) lock?.release();
+      } catch {
+        // 허용되지 않는 환경
+      }
+    };
+    const onVisible = () => document.visibilityState === 'visible' && keepAwake();
+    keepAwake();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      closed = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      lock?.release?.().catch(() => {});
+    };
+  }, []);
+
   // 설정을 바꾸면 하던 연주는 멈추고 표시를 지운다.
   const change = (setter) => (value) => {
     stop();
@@ -358,44 +394,33 @@ export function Practice({ piece, midi, onConnect, onBack }) {
   const total = mode === 'wait' ? selection.targets.length : selection.targets.reduce((sum, t) => sum + targetPitches(t).length, 0);
   let status;
   if (phase === 'countin') status = '예비박을 듣고 있어요';
-  else if (phase === 'playing') status = `${progress} / ${total} 음`;
+  else if (phase === 'playing') status = html`<span class="num">${progress} / ${total}</span> 음`;
   else if (phase === 'demo') status = '모범 연주를 들려주고 있어요';
-  else if (mode === 'wait') status = '시작을 누르고 첫 음을 치세요. 맞는 건반을 칠 때까지 악보가 기다려요.';
-  else status = '시작을 누르면 메트로놈이 한 마디 울린 뒤 악보가 흘러가요.';
+  else if (narrow && hasBoth && hands === 'both' && midi.status !== 'connected' && !keysMini) status = '양손은 폰을 가로로 돌리면 건반이 커져요.';
+  else if (mode === 'wait') status = '맞는 건반을 칠 때까지 악보가 기다려요.';
+  else status = '메트로놈이 한 마디 울린 뒤 시작해요.';
 
   const dimHand = hasBoth && hands !== 'both' ? (hands === 'rh' ? 'lh' : 'rh') : null;
 
   return html`
-    <div class="practice">
-      <header class="topbar">
-        <button type="button" class="back" onClick=${onBack}><span aria-hidden="true">‹</span> 진도 수첩</button>
+    <div class=${`practice ${busy ? 'is-busy' : ''}`}>
+      <header class="p-top">
+        <button type="button" class="icon-btn" aria-label="뒤로 가기" onClick=${onBack}>${ChevronLeft}</button>
         <div class="piece-name">
           <h1>${piece.title}</h1>
-          <p>${piece.origin} · 4분음표 = ${Math.round(piece.tempo * speed)}</p>
+          <p><span>${piece.origin}</span><span aria-hidden="true">·</span><${Tempo} bpm=${Math.round(piece.tempo * speed)} /></p>
         </div>
         <${MidiButton} midi=${midi} onConnect=${onConnect} />
       </header>
 
-      <section class=${`lesson ${lessonOpen ? 'open' : ''}`}>
-        <button type="button" class="lesson-toggle" aria-expanded=${lessonOpen} onClick=${() => setLessonOpen(!lessonOpen)}>
-          <span class="lesson-label">이 곡의 포인트</span>
-          <span class="lesson-goal">${piece.lesson.goal}</span>
-          <span class="chev" aria-hidden="true">${lessonOpen ? '접기' : '펼치기'}</span>
-        </button>
-        ${lessonOpen &&
-        html`
-          <div class="lesson-body">
-            <ul>
-              ${piece.lesson.points.map((point) => html`<li>${point}</li>`)}
-            </ul>
-            <p class="lesson-steps"><b>추천 순서</b> ${piece.lesson.steps.join(' → ')}</p>
-            ${piece.story && html`<p class="lesson-story">${piece.story}</p>`}
-          </div>
-        `}
-      </section>
+      <button type="button" class="lesson-strip" aria-haspopup="dialog" onClick=${() => setLessonOpen(true)}>
+        <span class="eyebrow">이 곡의 포인트</span>
+        <span class="goal">${piece.lesson.goal}</span>
+        ${ChevronRight}
+      </button>
 
       <div class="stage">
-        <${ScoreView} piece=${piece} timeline=${timeline} states=${states} current=${current} dimHand=${dimHand} />
+        <${ScoreView} piece=${piece} timeline=${timeline} states=${states} current=${current} dimHand=${dimHand} scale=${scoreScale} />
         ${count !== null && html`<div class="count" aria-live="assertive">${COUNT_WORDS[count - 1] || count}</div>`}
       </div>
 
@@ -433,7 +458,39 @@ export function Practice({ piece, midi, onConnect, onBack }) {
         </button>
       </div>
 
-      <${PianoKeys} low=${low} high=${high} pressed=${pressed} hints=${showHints || phase === 'demo' ? hints : []} flash=${flash} />
+      <${PianoKeys}
+        low=${low}
+        high=${high}
+        pressed=${pressed}
+        hints=${showHints || phase === 'demo' ? hints : []}
+        flash=${flash}
+        mini=${keysMini}
+        onToggleMini=${() => setKeysMini(!keysMini)}
+      />
+
+      ${lessonOpen &&
+      html`
+        <div class="sheet-backdrop" onClick=${(e) => e.target === e.currentTarget && setLessonOpen(false)}>
+          <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="lesson-title">
+            <div class="sheet-body">
+              <header>
+                <p class="eyebrow">${piece.title} · 이 곡의 포인트</p>
+                <h2 id="lesson-title">${piece.lesson.goal}</h2>
+              </header>
+              <ol class="lesson-points">
+                ${piece.lesson.points.map((point) => html`<li><span>${point}</span></li>`)}
+              </ol>
+              <div class="lesson-extra">
+                <p><b>추천 순서</b> ${piece.lesson.steps.join(' → ')}</p>
+                ${piece.story && html`<p>${piece.story}</p>`}
+              </div>
+            </div>
+            <footer class="sheet-actions">
+              <button type="button" class="btn primary" onClick=${() => setLessonOpen(false)}>악보 보기</button>
+            </footer>
+          </section>
+        </div>
+      `}
 
       ${result && html`<${Result} result=${result} piece=${piece} onRetry=${start} onBack=${onBack} />`}
     </div>
