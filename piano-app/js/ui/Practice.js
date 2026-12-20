@@ -13,7 +13,7 @@ import { ScoreView } from './ScoreView.js';
 import { PianoKeys } from './PianoKeys.js';
 import { Result } from './Result.js';
 import { MidiButton } from './MidiPanel.js';
-import { ChevronLeft, ChevronRight, Tempo } from './icons.js';
+import { ChevronLeft, ChevronRight, Play, Stop, Tempo } from './icons.js';
 import { useViewport } from './viewport.js';
 
 const SPEEDS = [0.6, 0.8, 1];
@@ -414,14 +414,14 @@ export function Practice({ piece, midi, onConnect, onBack }) {
       </header>
 
       <button type="button" class="lesson-strip" aria-haspopup="dialog" onClick=${() => setLessonOpen(true)}>
-        <span class="eyebrow">이 곡의 포인트</span>
+        <span class="tag">이 곡의 포인트</span>
         <span class="goal">${piece.lesson.goal}</span>
         ${ChevronRight}
       </button>
 
       <div class="stage">
         <${ScoreView} piece=${piece} timeline=${timeline} states=${states} current=${current} dimHand=${dimHand} scale=${scoreScale} />
-        ${count !== null && html`<div class="count" aria-live="assertive">${COUNT_WORDS[count - 1] || count}</div>`}
+        ${count !== null && html`<div class="count" aria-live="assertive"><span>${COUNT_WORDS[count - 1] || count}</span></div>`}
       </div>
 
       <div class="controls">
@@ -454,7 +454,7 @@ export function Practice({ piece, midi, onConnect, onBack }) {
           ${phase === 'demo' ? '멈춤' : '모범 연주'}
         </button>
         <button type="button" class="btn primary" onClick=${busy && phase !== 'demo' ? stop : start}>
-          ${phase === 'countin' || phase === 'playing' ? '멈춤' : '시작'}
+          ${phase === 'countin' || phase === 'playing' ? html`${Stop} 멈춤` : html`${Play} 시작`}
         </button>
       </div>
 
@@ -474,16 +474,19 @@ export function Practice({ piece, midi, onConnect, onBack }) {
           <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="lesson-title">
             <div class="sheet-body">
               <header>
-                <p class="eyebrow">${piece.title} · 이 곡의 포인트</p>
+                <p class="label">${piece.title} · 이 곡의 포인트</p>
                 <h2 id="lesson-title">${piece.lesson.goal}</h2>
               </header>
               <ol class="lesson-points">
                 ${piece.lesson.points.map((point) => html`<li><span>${point}</span></li>`)}
               </ol>
-              <div class="lesson-extra">
-                <p><b>추천 순서</b> ${piece.lesson.steps.join(' → ')}</p>
-                ${piece.story && html`<p>${piece.story}</p>`}
+              <div class="lesson-steps">
+                <p class="label">추천 순서</p>
+                <ol class="flow">
+                  ${piece.lesson.steps.map((step) => html`<li>${step}</li>`)}
+                </ol>
               </div>
+              ${piece.story && html`<p class="lesson-story">${piece.story}</p>`}
             </div>
             <footer class="sheet-actions">
               <button type="button" class="btn primary" onClick=${() => setLessonOpen(false)}>악보 보기</button>

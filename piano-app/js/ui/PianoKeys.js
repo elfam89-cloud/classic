@@ -55,7 +55,6 @@ export function PianoKeys({ low, high, pressed, hints, flash, mini, onToggleMini
   return html`
     <div class=${`keyboard ${mini ? 'mini' : ''}`}>
       <button type="button" class="kb-grab" aria-label=${mini ? '건반 펼치기' : '건반 접기'} aria-expanded=${!mini} onClick=${onToggleMini}></button>
-      <div class="felt" aria-hidden="true"></div>
       <div class="keys" role="group" aria-label="건반">
         ${whites.map((pitch) => key(pitch, 'white', `width:${whiteWidth}%`))}
         ${blacks.map((pitch) => {

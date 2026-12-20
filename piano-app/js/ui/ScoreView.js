@@ -4,10 +4,10 @@
 import { html, useRef, useState, useLayoutEffect } from '../lib.js';
 import { splitPitch } from '../engine/notation.js';
 
-const INK = '#16130F';
-const MUTED = '#7D7567';
-const STAFF = '#6E665A'; // 오선
-const TEXT_FONT = 'EB Garamond, Noto Serif KR, serif';
+const INK = '#16171A';
+const MUTED = '#868B93';
+const STAFF = '#7F848C'; // 오선
+const TEXT_FONT = 'Pretendard Variable, Pretendard, sans-serif';
 const SYSTEM_HEIGHT = 226; // 큰보표 한 줄의 높이
 const BASS_OFFSET = 92; // 높은음자리표 줄에서 낮은음자리표 줄까지
 const LEFT = 20;
@@ -37,7 +37,7 @@ function buildNotes(VF, specs, clef, restBeats) {
     if (spec.finger) {
       const justify = clef === 'treble' ? VF.Annotation.VerticalJustify.TOP : VF.Annotation.VerticalJustify.BOTTOM;
       const finger = new VF.Annotation(spec.finger).setVerticalJustification(justify);
-      finger.setFont(TEXT_FONT, 11, '500');
+      finger.setFont(TEXT_FONT, 11, '600');
       note.addModifier(finger, 0);
     }
     return { vf: note, spec };
@@ -108,7 +108,7 @@ function drawScore(host, piece, timeline, cssWidth, scale) {
 
       // 마디 번호 (선생님 한마디가 "3마디"처럼 짚어 주기 때문에 모든 마디에 적는다)
       ctx.save();
-      ctx.setFont(TEXT_FONT, 11, '');
+      ctx.setFont(TEXT_FONT, 10.5, '500');
       ctx.setFillStyle(MUTED);
       ctx.fillText(String(m + 1), x + 3, y + 33);
       ctx.restore();

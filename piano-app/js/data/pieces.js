@@ -7,12 +7,17 @@
 //   "c3+e3/h"   화음(동시에 누르기)     "c4/q:1" 뒤의 숫자는 손가락 번호
 // 선율은 모두 저작권이 끝난 민요와 고전 작품이고, 왼손 반주는 연습용으로 새로 붙였다.
 
+// color = 교본마다 정해 둔 표지 색. 곡 목록의 번호 타일과 교본 표지에 쓴다.
 export const BOOKS = [
-  { id: 'warmup', title: '손풀기', note: '다섯 손가락 자리에서 손을 푸는 짧은 연습' },
-  { id: 'tunes', title: '맛보기 곡', note: '누구나 아는 선율로 채점을 체험해요' },
+  { id: 'warmup', title: '손풀기', note: '다섯 손가락 자리에서 손을 푸는 짧은 연습', color: '#FFD43A' },
+  { id: 'tunes', title: '맛보기 곡', note: '누구나 아는 선율로 채점을 체험해요', color: '#FFA8C5' },
 ];
 
-export const COMING = ['바이엘', '체르니 100', '체르니 30'];
+export const COMING = [
+  { title: '바이엘', note: '처음 만나는 교본', color: '#FF8F6B' },
+  { title: '체르니 100', note: '100번 연습곡', color: '#8BD36B' },
+  { title: '체르니 30', note: '30번 연습곡', color: '#7DB4FF' },
+];
 
 const FIVE_UP_DOWN_RH = [
   'c4/q:1 d4/q:2 e4/q:3 f4/q:4',

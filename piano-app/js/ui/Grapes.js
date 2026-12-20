@@ -1,10 +1,10 @@
 // 포도알 연습판: 통과한 연주 한 번에 포도알 하나. 열 개를 채우면 그 곡은 끝.
-// 가는 선으로 그린 고리 열 개가 포도송이 모양으로 놓이고, 채운 만큼 속이 찬다.
+// 동그란 스티커 열 장을 붙여 가는 느낌으로, 채운 알은 노랗게 칠한다.
 
 import { html } from '../lib.js';
 
 const ROWS = [4, 3, 2, 1];
-const RADIUS = 11;
+const RADIUS = 11.5;
 const STEP_X = 26;
 const STEP_Y = 22.5;
 
@@ -14,6 +14,7 @@ const POSITIONS = ROWS.flatMap((count, row) => {
 });
 
 /**
+ * 포도송이 모양. 결과 창처럼 포도알을 받은 순간을 보여 줄 때 쓴다.
  * @param {{filled: number, fresh?: number, size?: number}} props
  *   fresh = 방금 채운 포도알의 번호(0부터). 그 알만 움직인다.
  */
@@ -27,7 +28,7 @@ export function Grapes({ filled = 0, fresh = -1, size = 64 }) {
       role="img"
       aria-label=${`포도알 열 개 중 ${filled}개 채움`}
     >
-      <path class="grapes-stem" d="M53 21 C53 13 57 7 65 3" />
+      <path class="grapes-stem" d="M53 20 C53 13 57 7 64 4" />
       ${POSITIONS.map(
         ([x, y], i) => html`
           <g class=${`grape${i < filled ? ' on' : ''}${i === fresh ? ' fresh' : ''}`}>
@@ -39,11 +40,11 @@ export function Grapes({ filled = 0, fresh = -1, size = 64 }) {
   `;
 }
 
-/** 진도 수첩 한 줄에 들어가는 작은 표시: 점 열 개 */
-export function GrapeDots({ filled = 0 }) {
+/** 한 줄로 늘어놓은 포도알 열 개. size = 'lg'(오늘의 연습 카드) | 'sm'(곡 목록 한 줄) */
+export function GrapeRow({ filled = 0, size = 'sm' }) {
   return html`
-    <svg class="grape-dots" viewBox="0 0 76 6" width="76" height="6" role="img" aria-label=${`포도알 ${filled}개`}>
-      ${Array.from({ length: 10 }, (_, i) => html`<circle class=${i < filled ? 'on' : ''} cx=${3 + i * 7.78} cy="3" r="2.5" />`)}
-    </svg>
+    <span class=${`grape-row10 ${size}`} role="img" aria-label=${`포도알 열 개 중 ${filled}개 채움`}>
+      ${Array.from({ length: 10 }, (_, i) => html`<i class=${i < filled ? 'on' : ''}></i>`)}
+    </span>
   `;
 }

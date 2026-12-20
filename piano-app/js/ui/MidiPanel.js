@@ -28,7 +28,7 @@ export function MidiButton({ midi, onConnect }) {
         <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="midi-title">
           <div class="sheet-body">
             <header>
-              <p class="eyebrow">디지털피아노</p>
+              <p class="label">디지털피아노</p>
               <h2 id="midi-title">피아노 연결</h2>
             </header>
 
@@ -44,9 +44,9 @@ export function MidiButton({ midi, onConnect }) {
             </p>`}
 
             <ol class="steps">
-              <li>디지털피아노를 켜고 USB 케이블로 이 기기에 꽂아요.</li>
-              <li>아래 <b>연결하기</b>를 누르고, 허용할지 물으면 <b>허용</b>을 눌러요.</li>
-              <li>피아노 건반을 누르면 화면 건반이 같이 눌려요.</li>
+              <li><span>디지털피아노를 켜고 USB 케이블로 이 기기에 꽂아요.</span></li>
+              <li><span>아래 <b>연결하기</b>를 누르고, 허용할지 물으면 <b>허용</b>을 눌러요.</span></li>
+              <li><span>피아노 건반을 누르면 화면 건반이 같이 눌려요.</span></li>
             </ol>
             <p class="quiet">
               피아노가 없어도 화면 건반으로 쳐 볼 수 있어요. 일반 피아노 소리를 마이크로 듣는 기능은 다음 단계에서 만들어요.
