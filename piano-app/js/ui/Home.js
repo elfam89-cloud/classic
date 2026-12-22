@@ -1,140 +1,112 @@
-// 첫 화면: 오늘의 연습 카드, 연습 기록, 진도 수첩(곡 목록), 준비 중인 교본.
+// 홈: 이어서 칠 곡, 오늘 연습, 다음에 칠 곡, 교본.
 
 import { html } from '../lib.js';
-import { BOOKS, COMING, PIECES } from '../data/pieces.js';
+import { COURSES, coursePieces, describeStep } from '../data/pieces.js';
 import { store } from '../store.js';
-import { GrapeRow } from './Grapes.js';
-import { Check, KeysMotif, Lock, LogoMark, Play, Tempo } from './icons.js';
-import { MidiButton } from './MidiPanel.js';
+import { Cover, Steps, minutes } from './parts.js';
+import { ConnectButton } from './Connect.js';
+import { Play } from './icons.js';
 
-function practiceTime(seconds) {
-  if (seconds < 60) return { value: seconds, unit: '초' };
-  return { value: Math.floor(seconds / 60), unit: '분' };
+/** 이어서 칠 곡부터 차례대로. 가장 최근에 치다 만 곡이 맨 앞에 온다. */
+export function upcoming(count) {
+  const all = COURSES.flatMap(coursePieces).map((piece) => ({ piece, progress: store.progress(piece) }));
+  const open = all.filter((e) => !e.progress.complete);
+  if (!open.length) return all.slice(-count);
+  const latest = open.filter((e) => e.progress.started).sort((a, b) => b.progress.last - a.progress.last)[0] || open[0];
+  const from = open.indexOf(latest);
+  return [...open.slice(from), ...open.slice(0, from)].slice(0, count);
 }
 
-export function Home({ midi, onConnect, onOpen }) {
-  const records = new Map(PIECES.map((p) => [p.id, store.piece(p.id)]));
-  // 오늘의 연습 = 아직 포도송이를 다 못 채운 첫 곡
-  const todays = PIECES.find((p) => records.get(p.id).grapes < 10) || PIECES[PIECES.length - 1];
-  const todaysRecord = records.get(todays.id);
-  const practice = practiceTime(store.todaySeconds());
-  const streak = store.streak();
-  let number = 0;
+/** 지금 칠 단계: 아직 안 끝난 첫 단계. 다 끝낸 곡은 마지막 단계 */
+export function stepNow(piece, progress = store.progress(piece)) {
+  const step = progress.next || piece.steps[piece.steps.length - 1];
+  return { step, number: piece.steps.indexOf(step) + 1, title: describeStep(piece, step).title };
+}
 
+/** 표지 위에 제목과 시작 버튼이 놓인 큰 카드 */
+export function PieceCard({ piece, onOpen, onStart }) {
+  const progress = store.progress(piece);
+  const now = stepNow(piece, progress);
   return html`
-    <div class="home">
-      <div class="home-inner">
-        <header class="home-bar">
-          <h1 class="wordmark">${LogoMark} 다시, 피아노</h1>
-          <${MidiButton} midi=${midi} onConnect=${onConnect} />
-        </header>
+    <article class=${`card on-cover t-${piece.cover}`}>
+      <${Cover} name=${piece.cover} />
+      <button type="button" class="card-open" onClick=${() => onOpen(piece.id)}>
+        <h2>${piece.title}</h2>
+        <span>${progress.complete ? '모든 단계 완료' : `${now.number}단계, ${now.title}`}</span>
+        <${Steps} done=${progress.done} total=${progress.total} />
+      </button>
+      <button type="button" class="btn on-art" onClick=${() => onStart(piece.id, now.step.id)}>
+        <${Play} size=${18} />${progress.complete ? '다시 치기' : progress.started ? '이어서 연습' : '연습 시작'}
+      </button>
+    </article>
+  `;
+}
 
-        <div class="home-grid">
-          <div class="home-side">
-            <section class="today" aria-labelledby="today-title">
-              <p class="today-label">오늘의 연습</p>
-              <h2 id="today-title">${todays.title}</h2>
-              <p class="today-meta"><span>${todays.origin}</span><span aria-hidden="true">·</span><${Tempo} bpm=${todays.tempo} /></p>
-              <div class="today-progress">
-                <${GrapeRow} filled=${todaysRecord.grapes} size="lg" />
-                <p>포도알 <b>${todaysRecord.grapes}</b> / 10</p>
-              </div>
-              <button type="button" class="btn sun big" onClick=${() => onOpen(todays.id)}>${Play} 연습 시작</button>
-            </section>
+function Today({ onRecords }) {
+  const goal = store.settings.goalMinutes;
+  const done = minutes(store.todaySeconds());
+  const streak = store.streak();
+  const week = store.week();
+  let side = '';
+  if (done >= goal) side = '오늘 목표를 채웠어요';
+  else if (streak > 1) side = `${streak}일째 이어서 연습 중`;
+  return html`
+    <section class="today" aria-labelledby="today-title">
+      <header class="sec-head">
+        <h2 id="today-title">오늘 ${done}분<span class="soft"> / ${goal}분</span></h2>
+        ${side && html`<p>${side}</p>`}
+      </header>
+      <button type="button" class="week" aria-label="연습 기록 보기" onClick=${onRecords}>
+        ${week.map((day) => {
+          const fill = day.practiced ? Math.max(0.12, Math.min(1, day.seconds / 60 / goal)) : 0;
+          return html`<span class=${day.today ? 'now' : ''}><i><b style=${`width:${Math.round(fill * 100)}%`}></b></i>${day.weekday}</span>`;
+        })}
+      </button>
+    </section>
+  `;
+}
 
-            <section class="stats card" aria-label="연습 기록">
-              <dl class="stat-cells">
-                <div>
-                  <dt>오늘 친 시간</dt>
-                  <dd><span class="num">${practice.value}</span>${practice.unit}</dd>
-                </div>
-                <div>
-                  <dt>이어서 연습한 날</dt>
-                  <dd><span class="num">${streak}</span>일</dd>
-                </div>
-              </dl>
-              <ol class="week" aria-label="최근 7일">
-                ${store.week().map(
-                  (day) => html`
-                    <li class=${`${day.practiced ? 'done' : ''} ${day.today ? 'is-today' : ''}`}>
-                      <span class="week-day" aria-hidden="true">${day.weekday}</span>
-                      <span class="week-mark" aria-hidden="true">${day.practiced && Check}</span>
-                      <span class="sr-only">${day.weekday}요일 ${day.practiced ? '연습함' : '연습 안 함'}</span>
-                    </li>
-                  `,
-                )}
-              </ol>
-            </section>
+export function HomeTab({ midi, onConnect, onOpen, onStart, onBook, onRecords }) {
+  const [first, ...rest] = upcoming(5);
+  return html`
+    <header class="top">
+      <h1 class="brand">다시, 피아노</h1>
+      <${ConnectButton} midi=${midi} onClick=${onConnect} />
+    </header>
+    <div class="home-grid">
+      <div class="home-main"><${PieceCard} piece=${first.piece} onOpen=${onOpen} onStart=${onStart} /></div>
+      <${Today} onRecords=${onRecords} />
+      ${rest.length > 0 &&
+      html`
+        <section class="shelf-sec next-up" aria-labelledby="next-title">
+          <header class="sec-head"><h2 id="next-title">다음에 칠 곡</h2></header>
+          <div class="shelf">
+            ${rest.map(({ piece }) => html`
+              <button type="button" class="song" key=${piece.id} onClick=${() => onOpen(piece.id)}>
+                <${Cover} name=${piece.cover} thumb=${true} />
+                <b>${piece.title}</b>
+                <small>${piece.origin}</small>
+              </button>
+            `)}
           </div>
-
-          <main class="contents">
-            <header class="contents-head">
-              <h2>진도 수첩</h2>
-              <p>박자 맞추기에서 80점을 넘길 때마다 포도알 하나. 열 알을 채우면 그 곡은 끝이에요.</p>
-            </header>
-
-            ${BOOKS.map((book) => {
-              const pieces = PIECES.filter((p) => p.book === book.id);
-              const finished = pieces.filter((p) => records.get(p.id).grapes >= 10).length;
-              return html`
-                <section class="book" style=${`--book:${book.color}`}>
-                  <header class="book-head">
-                    <div>
-                      <h3>${book.title}</h3>
-                      <p>${book.note}</p>
-                    </div>
-                    <span class="book-count"><b>${finished}</b> / ${pieces.length} 곡</span>
-                  </header>
-                  <ul class="nb-rows">
-                    ${pieces.map((p) => {
-                      const record = records.get(p.id);
-                      number += 1;
-                      return html`
-                        <li>
-                          <button type="button" class="nb-row" onClick=${() => onOpen(p.id)}>
-                            <span class="nb-no" aria-hidden="true">${number}</span>
-                            <span class="nb-title">
-                              ${p.title}
-                              <small>${p.origin}${record.best != null ? ` · 최고 ${record.best}점` : ''}</small>
-                            </span>
-                            <span class="nb-grapes">
-                              <span class="nb-count" aria-hidden="true"><b>${record.grapes}</b> / 10</span>
-                              <${GrapeRow} filled=${record.grapes} />
-                            </span>
-                          </button>
-                        </li>
-                      `;
-                    })}
-                  </ul>
-                </section>
-              `;
-            })}
-
-            <section class="book">
-              <header class="book-head">
-                <div>
-                  <h3>준비 중인 교본</h3>
-                  <p>학원에서 배우던 순서 그대로 준비하고 있어요</p>
-                </div>
-              </header>
-              <ul class="shelf">
-                ${COMING.map(
-                  (book) => html`
-                    <li class="cover-card" style=${`--book:${book.color}`}>
-                      <span class="cover-note">${book.note}</span>
-                      <strong>${book.title}</strong>
-                      <span class="cover-badge">${Lock} 준비 중</span>
-                      ${KeysMotif}
-                    </li>
-                  `,
-                )}
-              </ul>
-            </section>
-
-            <p class="home-foot">시제품이라 곡은 여섯 개예요. 연습 기록은 지금 쓰는 이 기기에만 저장돼요.</p>
-          </main>
+        </section>
+      `}
+      <section class="shelf-sec" aria-labelledby="books-title">
+        <header class="sec-head"><h2 id="books-title">교본</h2></header>
+        <div class="shelf">
+          ${COURSES.map((course) => {
+            const pieces = coursePieces(course);
+            const done = pieces.filter((p) => store.progress(p).complete).length;
+            const goal = course.soon && store.settings.level === course.id;
+            return html`
+              <button type="button" class="book" key=${course.id} onClick=${() => onBook(course.id)}>
+                <span class=${`book-cover on-cover t-${course.cover}`}><${Cover} name=${course.cover} /><b>${course.title}</b></span>
+                <small>${course.soon ? (goal ? '준비 중, 예전에 배운 책' : '준비 중') : `${pieces.length}곡 중 ${done}곡 완료`}</small>
+              </button>
+            `;
+          })}
         </div>
-      </div>
+      </section>
     </div>
   `;
 }

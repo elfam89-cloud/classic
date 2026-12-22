@@ -71,6 +71,42 @@ export function selectHands(timeline, hands) {
   return { targets, others };
 }
 
+/**
+ * 정해진 마디만 잘라낸다(어려운 마디만 다시 연습할 때). 잘라낸 첫 마디가 0박이 된다.
+ * @param {{targets: object[], others: object[]}} selection
+ * @param {{from: number, to: number}|null} range 마디 번호(0부터), 양 끝 포함
+ */
+export function cutRange(timeline, selection, range) {
+  const from = range ? range.from : 0;
+  const to = range ? range.to : timeline.measureCount - 1;
+  const start = from * timeline.beatsPerMeasure;
+  const inside = (n) => n.measure >= from && n.measure <= to;
+  return {
+    targets: selection.targets.filter(inside).map((t) => ({ ...t, beat: t.beat - start })),
+    others: selection.others.filter(inside).map((n) => ({ ...n, beat: n.beat - start })),
+    firstMeasure: from,
+    measureCount: to - from + 1,
+    totalBeats: (to - from + 1) * timeline.beatsPerMeasure,
+  };
+}
+
+/**
+ * 건반마다 어느 손가락으로 치는지. 악보에는 처음 나올 때만 번호가 적혀 있으므로, 같은 손의 같은 음은 앞의 번호를 이어받는다.
+ * @returns {Map<string, string>} 음표 key → 손가락 번호
+ */
+export function fingerMap(timeline) {
+  const last = new Map();
+  const fingers = new Map();
+  for (const event of timeline.events) {
+    for (const n of event.notes) {
+      const place = `${n.hand}:${n.pitches.join('+')}`;
+      if (n.finger) last.set(place, n.finger);
+      if (last.has(place)) fingers.set(n.key, last.get(place));
+    }
+  }
+  return fingers;
+}
+
 /** 목표 하나에서 눌러야 하는 건반(MIDI 번호) 전부 */
 export function targetPitches(target) {
   return target.notes.flatMap((n) => n.pitches);

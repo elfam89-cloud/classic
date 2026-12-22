@@ -1,78 +1,38 @@
-// 선생님 한마디: 채점 결과를 "칭찬 1개 + 고칠 점 + 다음 연습 제안"으로 바꾼다.
-// 지금은 정해진 규칙으로 문장을 고른다. AI 선생님(음성)은 서버가 붙는 다음 단계에서 이 자리를 대신한다.
+// 연주가 끝난 뒤의 짧은 코멘트. 잘한 점이나 가장 고칠 점 하나를 제목으로, 바로 해 볼 수 있는 방법 하나를 설명으로 준다.
+// 지금은 정해진 규칙으로 고른다. AI 선생님은 서버가 붙는 다음 단계에서 이 자리를 대신한다.
 
 /**
- * @param {{score: object, speed: number, hands: 'both'|'rh'|'lh', hasBoth: boolean, passed: boolean, grapes: number}} run
- * @returns {{praise: string, fix: string, next: string}}
+ * @param {{score: object, speed: number, hands: 'both'|'rh'|'lh', hasBoth: boolean}} run
+ * @returns {{title: string, detail: string}}
  */
-export function teacherNote({ score, speed, hands, hasBoth, passed, grapes }) {
-  return score.mode === 'wait' ? waitNote(score) : tempoNote({ score, speed, hands, hasBoth, passed, grapes });
+export function coachNote({ score, speed, hands, hasBoth }) {
+  return score.mode === 'wait' ? waitNote(score) : tempoNote(score, { speed, hands, hasBoth });
 }
+
+const bar = (worst) => `${worst.measure + 1}마디`;
 
 function waitNote(score) {
-  const praise =
-    score.pitch >= 90
-      ? '음을 거의 다 한 번에 짚었어요.'
-      : score.pitch >= 70
-        ? '대부분의 음을 한 번에 찾았어요.'
-        : '천천히 끝까지 찾아냈어요. 그게 연습이에요.';
-
-  const fix = score.worstMeasure
-    ? `${score.worstMeasure.measure + 1}마디에서 건반을 가장 많이 헷갈렸어요.`
-    : '틀린 건반이 하나도 없었어요.';
-
-  const next =
-    score.pitch >= 90
-      ? '이제 박자 맞추기로 넘어가서 포도알을 받아 봐요. 속도는 60%부터요.'
-      : '같은 모드로 한 번 더 쳐서 손에 익혀요.';
-
-  return { praise, fix, next };
+  if (score.pitch === 100) return { title: '한 번도 틀리지 않았어요', detail: '음은 다 익혔어요. 이제 메트로놈에 맞춰 천천히 쳐 보세요.' };
+  if (score.pitch >= 90) return { title: `${bar(score.worstMeasure)}만 다시 보면 돼요`, detail: '나머지 음은 한 번에 찾았어요. 헷갈린 마디의 손가락 번호를 확인해 보세요.' };
+  if (score.pitch >= 70) return { title: '음을 거의 다 찾았어요', detail: `${bar(score.worstMeasure)}에서 가장 많이 헤맸어요. 그 마디만 두세 번 반복하면 이어져요.` };
+  return { title: '끝까지 다 찾아냈어요', detail: '지금은 속도보다 자리를 익히는 때예요. 같은 단계를 한 번 더 쳐 보세요.' };
 }
 
-function tempoNote({ score, speed, hands, hasBoth, passed, grapes }) {
-  const { counts, noteCount } = score;
+function tempoNote(score, { speed, hands, hasBoth }) {
+  const { counts, noteCount, worstMeasure } = score;
+  const missed = counts.miss / noteCount;
 
-  let praise;
-  if (score.total >= 95) praise = '음정도 박자도 흠잡을 데가 거의 없어요.';
-  else if (score.total >= 80) praise = score.pitch >= score.rhythm ? '음을 정확하게 짚었어요.' : '박자를 고르게 지켰어요.';
-  else if (score.total >= 60) praise = '끝까지 멈추지 않고 쳤어요. 그게 제일 중요해요.';
-  else praise = '처음엔 누구나 이래요. 한 번 쳐 본 것만으로 손이 기억하기 시작해요.';
-
-  const fixes = [];
-  if (score.worstMeasure && score.worstMeasure.errors >= 2) {
-    fixes.push(`${score.worstMeasure.measure + 1}마디에서 가장 많이 흔들렸어요.`);
+  if (missed > 0.3) {
+    if (speed > 0.6) return { title: '아직 조금 빨라요', detail: '속도를 한 단계 낮추면 놓친 음이 보이기 시작해요.' };
+    if (hasBoth && hands === 'both') return { title: '한 손씩 나눠서 쳐 보세요', detail: '오른손과 왼손을 따로 익힌 다음 합치면 훨씬 쉬워져요.' };
+    return { title: '음부터 익히고 올게요', detail: '음 익히기 단계에서는 맞는 건반을 칠 때까지 악보가 기다려 줘요.' };
   }
-  if (counts.miss / noteCount > 0.2) {
-    fixes.push('놓친 음이 많아요. 건반을 보지 말고 악보를 따라가 봐요.');
-  } else if (score.drift <= -0.05) {
-    fixes.push('뒤로 갈수록 빨라졌어요.');
-  } else if (score.drift >= 0.05) {
-    fixes.push('뒤로 갈수록 느려졌어요.');
-  } else if (score.meanDelta >= 0.06) {
-    fixes.push('전체적으로 조금 늦게 눌렀어요. 다음 음을 미리 눈으로 봐 두세요.');
-  } else if (score.meanDelta <= -0.06) {
-    fixes.push('전체적으로 조금 서둘렀어요. 메트로놈 소리를 듣고 눌러 봐요.');
-  } else if (counts.wrong > 0) {
-    fixes.push('다른 건반을 누른 곳이 있어요.');
-  }
-  // 큰 흐름에는 문제가 없지만 아쉬운 음이 한두 개 있을 때
-  if (!fixes.length && score.worstMeasure) {
-    fixes.push(`${score.worstMeasure.measure + 1}마디에 아쉬운 음이 있었어요.`);
-  }
-  const fix = fixes.length ? fixes.slice(0, 2).join(' ') : '고칠 곳을 찾기 어려워요.';
-
-  let next;
-  if (!passed) {
-    if (speed > 0.6) next = '속도를 한 단계 낮춰서 다시 쳐 봐요.';
-    else if (hasBoth && hands === 'both') next = '한 손씩 따로 연습한 다음 양손으로 돌아와요.';
-    else next = '기다림 모드로 음부터 다시 익혀요.';
-  } else if (speed < 1) {
-    next = '이제 속도를 한 단계 올려 봐요.';
-  } else if (grapes < 10) {
-    next = `포도알 ${10 - grapes}개만 더 채우면 이 곡은 끝이에요.`;
-  } else {
-    next = '포도송이를 다 채웠어요. 다음 곡으로 넘어가요.';
-  }
-
-  return { praise, fix, next };
+  if (score.drift <= -0.05) return { title: '뒤로 갈수록 빨라졌어요', detail: '익숙한 마디에서 서두르기 쉬워요. 메트로놈 소리를 듣고 나서 눌러 보세요.' };
+  if (score.drift >= 0.05) return { title: '뒤로 갈수록 느려졌어요', detail: '치면서 눈은 한 음 앞을 보세요. 손이 다음 자리를 미리 찾아가요.' };
+  if (score.meanDelta >= 0.06) return { title: '조금씩 늦게 들어갔어요', detail: '건반을 누르는 순간이 메트로놈과 겹치게, 손을 미리 올려 두세요.' };
+  if (score.meanDelta <= -0.06) return { title: '조금씩 서둘렀어요', detail: '긴 음표를 끝까지 누르면 다음 음이 제자리를 찾아요.' };
+  if (counts.wrong / noteCount > 0.1) return { title: '옆 건반을 자주 눌렀어요', detail: `손을 옮기지 말고 손가락 번호대로 쳐 보세요.${worstMeasure ? ` ${bar(worstMeasure)}부터 확인하면 좋아요.` : ''}` };
+  if (score.total >= 95) return { title: '음정도 박자도 정확했어요', detail: speed < 1 ? '이 느낌 그대로 속도를 한 단계 올려 보세요.' : '원래 빠르기로 완성했어요. 다음 곡으로 넘어가도 좋아요.' };
+  if (worstMeasure && worstMeasure.errors >= 1) return { title: `${bar(worstMeasure)}에서 흔들렸어요`, detail: '그 마디와 바로 앞 마디를 묶어서 세 번만 반복해 보세요.' };
+  return { title: '안정적으로 쳤어요', detail: '한 번 더 치면 손이 더 편해져요.' };
 }

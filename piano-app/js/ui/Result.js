@@ -1,88 +1,114 @@
-// 연주가 끝난 뒤의 결과: 점수, 판정, 선생님 한마디, 포도알.
+// 연주 결과: 점수, 코멘트 하나, 마디별 정확도와 그 마디의 악보, 다음 행동.
 
-import { html, useEffect, useRef } from '../lib.js';
+import { html, useEffect, useRef, useState } from '../lib.js';
 import { PASS_SCORE } from '../engine/graders.js';
-import { Grapes } from './Grapes.js';
-import { LogoMark } from './icons.js';
+import { store } from '../store.js';
+import { Cover, IconButton } from './parts.js';
+import { ScoreView } from './ScoreView.js';
+import { Close, Retry, Repeat } from './icons.js';
 
-const TEMPO_TALLY = [
-  ['perfect', '정확', 'ok'],
-  ['good', '좋음', 'ok'],
-  ['early', '빠름', 'off'],
-  ['late', '늦음', 'off'],
-  ['miss', '놓침', 'miss'],
-  ['wrong', '다른 건반', 'miss'],
-];
-const WAIT_TALLY = [
-  ['ok', '한 번에', 'ok'],
-  ['corrected', '고쳐서', 'off'],
-  ['wrong', '다른 건반', 'miss'],
-];
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Result({ result, piece, onRetry, onBack }) {
-  const { score, passed, note, grapesBefore, grapesAfter } = result;
-  const tempo = score.mode === 'tempo';
-  const earned = grapesAfter > grapesBefore;
-  const retryRef = useRef(null);
-
+function useCountUp(target) {
+  const [value, setValue] = useState(() => (calm() ? target : 0));
   useEffect(() => {
-    retryRef.current?.focus();
-  }, []);
+    if (calm()) return undefined;
+    const begin = performance.now();
+    let raf = 0;
+    const tick = (now) => {
+      const k = Math.min(1, (now - begin) / 700);
+      setValue(Math.round(target * (1 - (1 - k) ** 3)));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    // 화면이 가려져 애니메이션이 멈추는 환경에서도 점수는 반드시 맞게 보여 준다.
+    const safety = setTimeout(() => setValue(target), 900);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(safety);
+    };
+  }, [target]);
+  return value;
+}
 
-  let grapeTitle;
-  let grapeText = `지금까지 포도알 ${grapesAfter} / 10`;
-  if (earned) grapeTitle = '포도알 하나를 채웠어요';
-  else if (!tempo) {
-    grapeTitle = '기다림은 음을 익히는 연습이에요';
-    grapeText = `포도알은 박자 맞추기에서 ${PASS_SCORE}점을 넘으면 받아요.`;
-  } else if (passed) grapeTitle = '포도송이를 다 채운 곡이에요';
-  else grapeTitle = `${PASS_SCORE}점을 넘으면 포도알을 받아요`;
+function verdict({ score, passed, pieceDone, range }) {
+  if (range) return '구간 연습';
+  if (pieceDone) return '모든 단계를 끝냈어요';
+  if (score.mode === 'wait') return '단계 완료';
+  return passed ? '단계 완료' : `${PASS_SCORE}점부터 완료`;
+}
+
+export function Result({ result, piece, timeline, states, label, step, nextPiece, onRetry, onNext, onDrill, onFull, onClose }) {
+  const { score, note, range } = result;
+  const shown = useCountUp(score.total);
+  const ref = useRef(null);
+  useEffect(() => ref.current.focus({ preventScroll: true }), []);
+
+  const bars = score.measures;
+  const low = bars.find((b) => b.measure === score.worstMeasure?.measure) || bars[0];
+  const weak = low.accuracy < 0.95 ? low : null;
+  const [picked, setPicked] = useState(low.measure);
+  // 고른 마디와 바로 앞 마디를 보여 준다. 아래의 「○~○마디만 다시 치기」와 같은 구간이다.
+  const from = Math.max(0, picked - 1);
+  const only = { from, to: Math.min(timeline.measureCount - 1, from + 1) };
+
+  const { next } = store.progress(piece);
+  let forward = null;
+  if (range) forward = ['처음부터 치기', onFull];
+  else if (next && next !== step) forward = [`${piece.steps.indexOf(next) + 1}단계 시작`, onNext];
+  else if (!next && nextPiece) forward = ['다음 곡으로', onNext];
+
+  const rates =
+    score.rhythm != null
+      ? [['음정', score.pitch], ['박자', score.rhythm]]
+      : [['한 번에 맞힌 음', Math.round((score.counts.ok / score.noteCount) * 100), `${score.counts.ok} / ${score.noteCount}`]];
 
   return html`
-    <div class="sheet-backdrop">
-      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="result-title">
-        <div class="sheet-body">
-          <header class="result-head">
-            <div>
-              <p class="label">${piece.title} · ${tempo ? `박자 맞추기 ${Math.round(result.speed * 100)}%` : '기다림'}</p>
-              <h2 id="result-title"><span class="score-num">${score.total}</span>점</h2>
-            </div>
-            ${passed && html`<div class="seal" aria-label="통과">참<br />잘했어요</div>`}
-          </header>
+    <section class="split result" role="dialog" aria-modal="true" aria-label="연주 결과" tabindex="-1" ref=${ref}>
+      <div class=${`cover-top on-cover t-${piece.cover}`}>
+        <${Cover} name=${piece.cover} />
+        <${IconButton} label="닫기" class="float" onClick=${onClose}><${Close} size=${22} /><//>
+      </div>
 
-          <dl class="subscores">
-            <div><dt>음정</dt><dd>${score.pitch}</dd></div>
-            <div><dt>박자</dt><dd>${tempo ? score.rhythm : '–'}</dd></div>
-            <div><dt>음표</dt><dd>${score.noteCount}</dd></div>
+      <div class="split-sheet">
+        <header class="split-head"><h1>${piece.title}</h1><p>${label.title} · ${verdict(result)}</p></header>
+
+        <div class="score-line">
+          <p class="big-score" aria-label=${`${score.total}점`}><span aria-hidden="true">${shown}</span><small aria-hidden="true">점</small></p>
+          <dl>
+            ${rates.map(([name, value, text]) => html`<div><dt>${name}</dt><dd>${text || value}</dd><i aria-hidden="true"><b style=${`width:${value}%`}></b></i></div>`)}
           </dl>
-
-          <ul class="tally">
-            ${(tempo ? TEMPO_TALLY : WAIT_TALLY).map(
-              ([key, label, tone]) =>
-                html`<li class=${`${tone} ${score.counts[key] ? '' : 'zero'}`}>${label} <b>${score.counts[key]}</b></li>`,
-            )}
-          </ul>
-
-          <div class="teacher">
-            ${LogoMark}
-            <div class="teacher-bubble">
-              <p class="teacher-name">선생님 한마디</p>
-              <p class="teacher-note">${note.praise} ${note.fix}</p>
-              <p class="teacher-note next">${note.next}</p>
-            </div>
-          </div>
-
-          <div class="grape-row">
-            <${Grapes} filled=${grapesAfter} fresh=${earned ? grapesAfter - 1 : -1} size=${54} />
-            <p><strong>${grapeTitle}</strong>${grapeText}</p>
-          </div>
         </div>
 
-        <footer class="sheet-actions">
-          <button type="button" class="btn" onClick=${onBack}>진도 수첩으로</button>
-          <button type="button" class="btn primary" ref=${retryRef} onClick=${onRetry}>다시 치기</button>
-        </footer>
-      </section>
-    </div>
+        <section class="note"><h2>${note.title}</h2><p>${note.detail}</p></section>
+
+        ${bars.length > 1 &&
+        html`
+          <section class="accuracy">
+            <h3>마디별 정확도</h3>
+            <div class="bars">
+              ${bars.map((bar) => {
+                const percent = Math.round(bar.accuracy * 100);
+                const mark = bar === weak || bar.measure % 4 === 0;
+                return html`
+                  <button type="button" class=${bar === weak ? 'low' : ''} aria-pressed=${bar.measure === picked} aria-label=${`${bar.measure + 1}마디 ${percent}점`} onClick=${() => setPicked(bar.measure)}>
+                    <em>${bar === weak || bar.measure === picked ? percent : ''}</em>
+                    <i><b style=${`height:${Math.max(3, percent)}%`}></b></i>
+                    <small>${mark && !(weak && bar !== weak && Math.abs(bar.measure - weak.measure) === 1) ? bar.measure + 1 : ''}</small>
+                  </button>
+                `;
+              })}
+            </div>
+          </section>
+          <${ScoreView} piece=${piece} timeline=${timeline} states=${states} scale=${0.86} only=${only} />
+        `}
+        ${weak && !range && html`<div class="drill"><button type="button" class="btn outline" onClick=${() => onDrill(weak.measure)}><${Repeat} size=${18} />${weak.measure > 0 ? `${weak.measure}~${weak.measure + 1}` : 1}마디만 다시 치기</button></div>`}
+      </div>
+
+      <footer class="dock">
+        <button type="button" class=${`btn ${forward && (result.passed || range) ? 'outline' : 'primary'}`} onClick=${onRetry}><${Retry} size=${18} />다시 치기</button>
+        ${forward && html`<button type="button" class=${`btn ${result.passed || range ? 'primary' : 'outline'}`} onClick=${forward[1]}>${forward[0]}</button>`}
+      </footer>
+    </section>
   `;
 }

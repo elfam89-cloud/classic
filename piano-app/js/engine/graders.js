@@ -2,7 +2,7 @@
 
 import { targetPitches } from './timeline.js';
 
-/** 박자 맞추기에서 이 점수 이상이면 통과(포도알 1개) */
+/** 박자 맞추기에서 이 점수 이상이면 단계 통과 */
 export const PASS_SCORE = 80;
 
 // ───────────────────────── 기다림 모드 ─────────────────────────
@@ -53,14 +53,16 @@ export function scoreWait(grader) {
   const noteCount = grader.targets.length;
   const counts = { ok: 0, corrected: 0, wrong: 0 };
   const errors = new Map();
+  const bars = new Map();
   grader.results.forEach((r, i) => {
+    tally(bars, grader.targets[i].measure, r.status === 'ok' ? 1 : r.status === 'corrected' ? 0.4 : 0);
     if (r.status === 'ok') counts.ok += 1;
     if (r.status === 'corrected') counts.corrected += 1;
     counts.wrong += r.wrong.length;
     if (r.wrong.length) bump(errors, grader.targets[i].measure, r.wrong.length);
   });
   const pitch = noteCount ? Math.round((100 * counts.ok) / noteCount) : 0;
-  return { mode: 'wait', total: pitch, pitch, rhythm: null, counts, noteCount, worstMeasure: worst(errors) };
+  return { mode: 'wait', total: pitch, pitch, rhythm: null, counts, noteCount, worstMeasure: worst(bars, errors), measures: toMeasures(bars) };
 }
 
 // ───────────────────────── 박자 맞추기 ─────────────────────────
@@ -76,10 +78,11 @@ const RHYTHM_POINTS = { perfect: 1, good: 0.8, early: 0.5, late: 0.5, miss: 0 };
 export class TempoGrader {
   /**
    * @param {Array} targets selectHands()의 targets
-   * @param {{beatSec: number, beatsPerMeasure: number, measureCount: number}} options
+   * @param {{beatSec: number, beatsPerMeasure: number, measureCount: number, firstMeasure?: number}} options
    */
-  constructor(targets, { beatSec, beatsPerMeasure, measureCount }) {
+  constructor(targets, { beatSec, beatsPerMeasure, measureCount, firstMeasure = 0 }) {
     this.beatSec = beatSec;
+    this.firstMeasure = firstMeasure;
     this.measureSec = beatSec * beatsPerMeasure;
     this.measureCount = measureCount;
     this.win = timingWindows(beatSec);
@@ -117,7 +120,7 @@ export class TempoGrader {
     }
 
     if (!best) {
-      const measure = Math.min(this.measureCount - 1, Math.max(0, Math.floor(t / this.measureSec)));
+      const measure = this.firstMeasure + Math.min(this.measureCount - 1, Math.max(0, Math.floor(t / this.measureSec)));
       this.extras.push({ pitch, time: t, measure });
       return { type: 'wrong', pitch };
     }
@@ -167,17 +170,23 @@ export function scoreTempo(grader) {
   const noteCount = grader.items.length;
   const counts = { perfect: 0, good: 0, early: 0, late: 0, miss: 0, wrong: grader.extras.length };
   const errors = new Map();
+  const bars = new Map();
   const deltas = [];
   let rhythmSum = 0;
 
   for (const item of grader.items) {
     counts[item.status] += 1;
     rhythmSum += RHYTHM_POINTS[item.status];
+    tally(bars, item.measure, RHYTHM_POINTS[item.status]);
     if (item.delta !== null) deltas.push(item.delta);
     if (item.status === 'miss') bump(errors, item.measure, 1);
     if (item.status === 'early' || item.status === 'late') bump(errors, item.measure, 0.5);
   }
-  for (const extra of grader.extras) bump(errors, extra.measure, 1);
+  for (const extra of grader.extras) {
+    bump(errors, extra.measure, 1);
+    // 다른 건반을 누르면 그 마디에 빈 점수 반 개를 더해 정확도를 깎는다.
+    if (bars.has(extra.measure)) bars.get(extra.measure).count += 0.5;
+  }
 
   const hit = noteCount - counts.miss;
   // 다른 건반을 누른 횟수는 절반만큼 감점한다.
@@ -194,7 +203,8 @@ export function scoreTempo(grader) {
     rhythm,
     counts,
     noteCount,
-    worstMeasure: worst(errors),
+    worstMeasure: worst(bars, errors),
+    measures: toMeasures(bars),
     meanDelta: deltas.length ? mean(deltas) : 0, // +면 늦게, -면 빠르게 누르는 편
     drift, // +면 뒤로 갈수록 느려짐, -면 빨라짐
   };
@@ -206,15 +216,27 @@ function bump(map, key, amount) {
   map.set(key, (map.get(key) || 0) + amount);
 }
 
+function tally(map, key, points) {
+  const bar = map.get(key) || { sum: 0, count: 0 };
+  bar.sum += points;
+  bar.count += 1;
+  map.set(key, bar);
+}
+
+/** 마디별 정확도(0~1). 칠 음이 없는 마디는 빠진다. */
+function toMeasures(bars) {
+  return [...bars.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([measure, { sum, count }]) => ({ measure, accuracy: count ? sum / count : 0 }));
+}
+
 function mean(values) {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
 
 /** 가장 많이 틀린 마디. 같으면 앞 마디. */
-function worst(errors) {
-  let result = null;
-  for (const [measure, count] of [...errors.entries()].sort((a, b) => a[0] - b[0])) {
-    if (!result || count > result.errors) result = { measure, errors: count };
-  }
-  return result;
+/** 정확도가 가장 낮은 마디. 코멘트와 결과 화면의 그래프가 같은 마디를 가리키도록 한 곳에서 정한다. */
+function worst(bars, errors) {
+  const low = toMeasures(bars).reduce((a, b) => (a && a.accuracy <= b.accuracy ? a : b), null);
+  return low && low.accuracy < 1 ? { measure: low.measure, errors: errors.get(low.measure) || 0 } : null;
 }
