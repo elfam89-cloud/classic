@@ -56,7 +56,7 @@ export function RecordsTab({ onOpen, onPlay }) {
     <dl class="totals">
       <div><dt>${thisMonth ? '이번 달 연습' : `${month.m + 1}월 연습`}</dt><dd>${total}<small>분</small></dd></div>
       <div><dt>연습한 날</dt><dd>${practiced.length}<small>일</small></dd></div>
-      <div><dt>이어서 연습</dt><dd>${store.streak()}<small>일</small></dd></div>
+      <div><dt>연속 연습</dt><dd>${store.streak()}<small>일</small></dd></div>
     </dl>
 
     <div class="records-grid">
@@ -79,7 +79,8 @@ export function RecordsTab({ onOpen, onPlay }) {
                 class=${classes.filter(Boolean).join(' ')}
                 disabled=${d.future && !d.today}
                 aria-pressed=${d.key === picked}
-                aria-label=${`${month.m + 1}월 ${d.day}일${d.practiced ? `, ${minutes(d.seconds)}분 연습` : ''}`}
+                aria-current=${d.today ? 'date' : null}
+                aria-label=${`${month.m + 1}월 ${d.day}일 ${d.weekday}요일${d.practiced ? `, ${minutes(d.seconds)}분 연습` : ''}`}
                 onClick=${() => setPicked(d.key)}
               >
                 ${cover && html`<${Cover} name=${cover} thumb=${true} />`}
@@ -94,17 +95,17 @@ export function RecordsTab({ onOpen, onPlay }) {
         ${never
           ? html`
               <div class="empty">
-                <h2>첫 연주를 기다리고 있어요</h2>
+                <h2>아직 연주 기록이 없어요</h2>
                 <p>한 곡을 끝까지 치면 달력에 그 곡의 표지가 붙어요.</p>
                 <button type="button" class="btn primary" onClick=${onPlay}><${Play} size=${18} />지금 치러 가기</button>
               </div>
             `
           : day
             ? html`
-                <header class="sec-head"><h2>${day.today ? '오늘' : `${month.m + 1}월 ${day.day}일`}</h2><p>${day.practiced ? `${minutes(day.seconds)}분, ${runs.length}번 연주` : ''}</p></header>
+                <header class="sec-head"><h2>${day.today ? '오늘' : `${month.m + 1}월 ${day.day}일`}</h2><p>${day.practiced ? `${minutes(day.seconds)}분, ${day.runs}번 연주` : ''}</p></header>
                 ${runs.length
                   ? html`<${Runs} runs=${runs} onOpen=${onOpen} />`
-                  : html`<p class="soft-text">${day.today ? '오늘은 아직 끝까지 친 곡이 없어요.' : '이날은 끝까지 친 곡이 없어요.'}</p>`}
+                  : html`<p class="soft-text">${day.runs ? '오래된 연주는 시간과 횟수만 남아 있어요.' : day.today ? '오늘은 아직 끝까지 친 곡이 없어요.' : '이날은 끝까지 친 곡이 없어요.'}</p>`}
               `
             : html`<p class="soft-text">날짜를 누르면 그날 친 곡이 나와요.</p>`}
       </section>

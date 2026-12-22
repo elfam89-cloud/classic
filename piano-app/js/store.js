@@ -3,7 +3,7 @@
 // 회원 기능이 붙는 단계에서 서버 저장으로 바꾼다.
 
 const STORAGE_KEY = 'dasi-piano:v1';
-const HISTORY_LIMIT = 400;
+const HISTORY_LIMIT = 4000; // 한 번에 약 160바이트
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 export const DEFAULT_SETTINGS = {
@@ -139,10 +139,10 @@ export const store = {
     return count;
   },
 
-  /** 이번 주(월~일). weeksAgo = 1 이면 지난주 */
-  week(weeksAgo = 0) {
+  /** 이번 주(월~일) */
+  week() {
     const now = new Date();
-    const monday = shifted(now, -((now.getDay() + 6) % 7) - weeksAgo * 7);
+    const monday = shifted(now, -((now.getDay() + 6) % 7));
     return Array.from({ length: 7 }, (_, i) => dayInfo(shifted(monday, i)));
   },
 
@@ -165,19 +165,18 @@ export const store = {
     piece.last = Date.now();
     if (mode === 'tempo' && !range) piece.best = Math.max(piece.best ?? 0, score);
 
-    let firstPass = false;
     if (stepId && !range) {
       const step = piece.steps[stepId] || (piece.steps[stepId] = { runs: 0, best: null, passed: false });
-      firstPass = passed && !step.passed;
       step.runs += 1;
       step.best = Math.max(step.best ?? 0, score);
       step.passed = step.passed || passed;
     }
-    today().runs += 1;
+    const day = today();
+    day.runs += 1;
+    day.last = pieceId;
     s.history.unshift({ at: Date.now(), pieceId, stepId, mode, hands, speed, score, pitch, rhythm, passed, range });
     s.history.length = Math.min(s.history.length, HISTORY_LIMIT);
     persist();
-    return { firstPass };
   },
 
   piece(pieceId) {
@@ -204,7 +203,7 @@ export const store = {
 
   /** 그날을 대표하는 표지: 마지막으로 친 곡의 표지 */
   coverOf(key, findPiece) {
-    const run = this.runsOn(key)[0];
-    return run ? findPiece(run.pieceId)?.cover || null : null;
+    const id = load().days[key]?.last || this.runsOn(key)[0]?.pieceId;
+    return id ? findPiece(id)?.cover || null : null;
   },
 };

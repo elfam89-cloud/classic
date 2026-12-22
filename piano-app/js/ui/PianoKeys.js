@@ -36,6 +36,7 @@ export function PianoKeys({ low, high, pressed, hints, flash, names, slim }) {
     if (flash[pitch]) classes.push(`flash-${flash[pitch]}`);
     return html`
       <button
+        key=${pitch}
         type="button"
         tabindex="-1"
         class=${classes.join(' ')}

@@ -2,7 +2,7 @@
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { store } from '../store.js';
-import { IconButton } from './parts.js';
+import { Cover, IconButton } from './parts.js';
 import { Back, Check } from './icons.js';
 import { GOALS, LEVELS, PIANOS } from './Settings.js';
 
@@ -10,7 +10,7 @@ const COVERS = { beyer: 'beyer', czerny100: 'czerny100', czerny30: 'czerny30', f
 const GOAL_NOTES = { 5: '손만 풀어도 충분해요', 10: '한 단계를 천천히', 15: '가장 무난한 시작', 30: '한 곡을 깊게', 60: '학원 다니던 때처럼' };
 
 const QUESTIONS = [
-  { key: 'level', title: '예전에 어디까지\n배웠나요?', note: '첫걸음으로 손을 푼 다음, 이어서 볼 교본을 정해 둘게요.', options: LEVELS.map(([id, name]) => [id, name, null, COVERS[id]]) },
+  { key: 'level', title: '예전에 어디까지\n배웠나요?', note: '지금은 모두 첫걸음부터 시작해요. 고른 교본은 악보를 준비하고 있어요.', options: LEVELS.map(([id, name]) => [id, name, null, COVERS[id]]) },
   { key: 'piano', title: '어떤 피아노로\n연습하나요?', note: '나중에 설정에서 바꿀 수 있어요.', options: PIANOS },
   { key: 'goalMinutes', title: '하루에 얼마나\n칠까요?', note: '짧아도 자주 치는 편이 손에 빨리 익어요.', options: GOALS.map(([id, name]) => [id, name, GOAL_NOTES[id]]) },
 ];
@@ -33,7 +33,7 @@ export function Onboarding({ onDone }) {
     return html`
       <div class="welcome">
         <picture>
-          <source media="(orientation: landscape), (min-width: 700px)" srcset="assets/covers/welcome-wide.webp" />
+          <source media="(orientation: landscape)" srcset="assets/covers/welcome-wide.webp" />
           <img src="assets/covers/welcome.webp" alt="" />
         </picture>
         <div class="welcome-text">
@@ -63,7 +63,7 @@ export function Onboarding({ onDone }) {
         <div class=${`options ${q.options[0][3] ? 'with-covers' : ''}`} role="group" aria-label=${q.title.replace('\n', ' ')}>
           ${q.options.map(([id, name, note, cover]) => html`
             <button type="button" key=${id} aria-pressed=${answers[q.key] === id} onClick=${() => setAnswers({ ...answers, [q.key]: id })}>
-              ${cover && html`<img src=${`assets/covers/${cover}-s.webp`} alt="" width="320" height="320" />`}
+              ${cover && html`<${Cover} name=${cover} thumb=${true} />`}
               <span><b>${name}</b>${note && html`<small>${note}</small>`}</span>
               <${Check} size=${18} class="tick" />
             </button>

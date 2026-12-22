@@ -50,7 +50,7 @@ export function PiecePage({ piece, onBack, onStart, onListen }) {
               return html`
                 <li class=${passed ? 'done' : current ? 'now' : ''}>
                   <button type="button" onClick=${() => onStart(piece.id, step.id)} aria-current=${current ? 'step' : null}>
-                    <span class="step-no">${passed ? html`<${Check} size=${14} />` : i + 1}</span>
+                    <span class="step-no">${passed ? html`<span class="sr-only">${i + 1}단계${step.mode === 'tempo' ? ' 완료' : ''}</span><${Check} size=${14} />` : i + 1}</span>
                     <b>${title}</b>
                     <small>${state}</small>
                   </button>

@@ -24,6 +24,7 @@ export function attachKeyboard() {
   const down = (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (document.querySelector('.scrim')) return; // 창이 떠 있을 때는 건반이 울리지 않게
     const pitch = CODE_TO_PITCH.get(e.code);
     if (pitch === undefined || held.has(e.code)) return;
     e.preventDefault();

@@ -12,11 +12,11 @@ export const COURSES = [
   {
     id: 'first',
     title: '첫걸음',
-    note: '손 풀기와 아는 노래 7곡',
+    note: '손 풀기 3곡, 아는 노래 4곡',
     cover: 'first',
     units: [
-      { title: '손 풀기', note: '다섯 손가락 자리', pieces: ['warmup-rh', 'warmup-lh', 'warmup-both'] },
-      { title: '아는 노래 치기', note: '양손으로 한 곡 끝까지', pieces: ['butterfly', 'twinkle', 'jingle', 'ode'] },
+      { title: '손 풀기', pieces: ['warmup-rh', 'warmup-lh', 'warmup-both'] },
+      { title: '아는 노래 치기', pieces: ['butterfly', 'twinkle', 'jingle', 'ode'] },
     ],
   },
   { id: 'beyer', title: '바이엘', note: '106곡', about: '페르디난트 바이어, 작품 101', cover: 'beyer', soon: true },
@@ -53,7 +53,7 @@ export const PIECES = [
     cover: 'right',
     steps: ONE_HAND_STEPS,
     title: '오른손 도레미파솔',
-    origin: '손풀기 연습',
+    origin: '손 풀기 연습',
     tempo: 80,
     time: [4, 4],
     rh: FIVE_UP_DOWN_RH,
@@ -62,7 +62,7 @@ export const PIECES = [
       goal: '다섯 손가락을 건반 위에 올려 두고 한 음씩 고르게 누르기',
       points: [
         '엄지(1번)를 가온 도에 놓고 손가락 하나가 건반 하나를 맡아요.',
-        '모든 음이 같은 크기로 들리게 쳐요. 4번과 5번 손가락이 작아지기 쉬워요.',
+        '모든 음이 같은 크기로 들리게 쳐요. 4번과 5번 손가락으로 치는 음이 작아지기 쉬워요.',
       ],
     },
   },
@@ -71,7 +71,7 @@ export const PIECES = [
     cover: 'left',
     steps: ONE_HAND_STEPS,
     title: '왼손 도레미파솔',
-    origin: '손풀기 연습',
+    origin: '손 풀기 연습',
     tempo: 80,
     time: [4, 4],
     rh: null,
@@ -89,7 +89,7 @@ export const PIECES = [
     cover: 'both',
     steps: TWO_HAND_STEPS,
     title: '양손 도레미파솔',
-    origin: '손풀기 연습',
+    origin: '손 풀기 연습',
     tempo: 72,
     time: [4, 4],
     rh: FIVE_UP_DOWN_RH,
@@ -116,15 +116,15 @@ export const PIECES = [
       'c4/q:1 d4/q:2 e4/q:3 f4/q:4',
       'g4/q:5 g4/q:5 g4/h:5',
       'g4/q e4/q e4/q e4/q',
-      'f4/q d4/q d4/q d4/q',
+      'f4/q d4/q d4/h',
       'c4/q e4/q g4/q g4/q',
       'e4/q e4/q e4/h',
       'd4/q d4/q d4/q d4/q',
       'd4/q e4/q f4/h',
       'e4/q e4/q e4/q e4/q',
       'e4/q f4/q g4/h',
-      'g4/q e4/q e4/q e4/q',
-      'f4/q d4/q d4/q d4/q',
+      'g4/q e4/q e4/h',
+      'f4/q d4/q d4/h',
       'c4/q e4/q g4/q g4/q',
       'e4/q e4/q e4/h',
     ],
@@ -139,7 +139,7 @@ export const PIECES = [
       goal: '손을 옮기지 않고 다섯 손가락 자리 안에서 한 곡을 끝까지 치기',
       points: [
         '오른손은 도에서 솔까지만 써요. 첫 줄의 손가락 번호를 끝까지 그대로 지켜요.',
-        '같은 음이 이어질 때 손가락을 건반에서 완전히 떼었다가 다시 눌러요.',
+        '같은 음이 이어질 때는 건반이 끝까지 올라온 다음 다시 눌러요. 손가락은 건반 가까이에 둬요.',
         '왼손 온음표는 네 박을 다 채워서 길게 눌러요.',
       ],
     },
@@ -166,7 +166,7 @@ export const PIECES = [
     lesson: {
       goal: '도에서 솔로 건너뛰는 음과 2분음표의 길이를 정확히 지키기',
       points: [
-        '둘째 마디의 라는 다섯 손가락 자리에서 한 음 벗어나요. 미리 눈으로 확인해요.',
+        '첫 마디의 솔은 5번이 아니라 4번 손가락으로 눌러요. 그래야 둘째 마디의 라를 5번으로 바로 칠 수 있어요.',
         '2분음표는 두 박이에요. 다음 음으로 서둘러 넘어가지 않아요.',
         '왼손은 두 박마다 음이 바뀌는 마디가 많아요. 오른손 셋째 박과 같이 눌러요.',
       ],
@@ -207,7 +207,7 @@ export const PIECES = [
     cover: 'ode',
     steps: TWO_HAND_STEPS,
     title: '환희의 송가',
-    origin: '베토벤 · 교향곡 9번 주제',
+    origin: '베토벤, 교향곡 9번',
     tempo: 96,
     time: [4, 4],
     rh: [
@@ -228,7 +228,7 @@ export const PIECES = [
     lesson: {
       goal: '점4분음표와 8분음표가 이어지는 리듬을 정확히 치기',
       points: [
-        '넷째 마디와 마지막 마디의 점4분음표는 한 박 반이에요. 속으로 "하나 둘-" 하고 센 다음 짧은 음을 쳐요.',
+        '넷째 마디와 마지막 마디의 점4분음표는 한 박 반이에요. 속으로 "하나 그리고 둘 그리고"를 세고, 짧은 음은 둘 다음의 "그리고"에 쳐요.',
         '선율이 한 음씩 차례로 움직여요. 손가락 번호만 지키면 손을 옮길 일이 없어요.',
       ],
     },
@@ -248,10 +248,6 @@ export function findCourse(id) {
 /** 과정에 들어 있는 곡을 순서대로 */
 export function coursePieces(course) {
   return (course.units || []).flatMap((unit) => unit.pieces).map(findPiece);
-}
-
-export function courseOf(pieceId) {
-  return COURSES.find((c) => coursePieces(c).some((p) => p.id === pieceId)) || null;
 }
 
 const HAND_NAMES = { rh: '오른손', lh: '왼손', both: '양손' };

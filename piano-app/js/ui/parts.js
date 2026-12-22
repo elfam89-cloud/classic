@@ -4,9 +4,14 @@ import { html, useEffect, useRef } from '../lib.js';
 import { Close } from './icons.js';
 
 /** 표지 이미지. thumb = 목록·달력용 작은 파일(건반 부분만 잘라 둔 것) */
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 export function Cover({ name, thumb = false }) {
   const size = thumb ? 320 : 1100;
-  return html`<img class="cover-img" src=${`assets/covers/${name}${thumb ? '-s' : ''}.webp`} alt="" width=${size} height=${size} decoding="async" draggable="false" />`;
+  // 이미지를 못 받아 와도 깨진 그림 표시 대신 표지의 바탕색만 남는다.
+  const onError = (e) => {
+    e.target.src = BLANK;
+  };
+  return html`<img class=${`cover-img t-${name}`} onError=${onError} src=${`assets/covers/${name}${thumb ? '-s' : ''}.webp`} alt="" width=${size} height=${size} decoding="async" draggable="false" />`;
 }
 
 export function IconButton({ label, onClick, children, class: extra = '', ...rest }) {
@@ -24,31 +29,31 @@ export function Switch({ label, note, checked, onChange }) {
 
 /** 나란히 놓인 선택 칸. options = [[값, 글자], …] */
 export function Choice({ label, value, options, onChange }) {
+  // 방향키로도 고를 수 있다
+  const onKeyDown = (e) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const at = options.findIndex(([key]) => key === value);
+    const next = (at + by + options.length) % options.length;
+    e.currentTarget.children[next].focus();
+    onChange(options[next][0]);
+  };
   return html`
-    <div class="choice" role="radiogroup" aria-label=${label}>
+    <div class="choice" role="radiogroup" aria-label=${label} onKeyDown=${onKeyDown}>
       ${options.map(
         ([key, text]) => html`
-          <button type="button" role="radio" aria-checked=${value === key} onClick=${() => value !== key && onChange(key)}>${text}</button>
+          <button type="button" role="radio" aria-checked=${value === key} tabindex=${value === key ? 0 : -1} onClick=${() => value !== key && onChange(key)}>${text}</button>
         `,
       )}
     </div>
   `;
 }
 
-/** 단계 진행 막대 */
-export function Steps({ done, total, class: extra = '' }) {
-  return html`
-    <div class=${`steps-bar ${extra}`} role="img" aria-label=${`${total}단계 중 ${done}단계 완료`}>
-      ${Array.from({ length: total }, (_, i) => html`<i class=${i < done ? 'on' : ''}></i>`)}
-    </div>
-  `;
-}
-
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), a[href]';
 
-/** 아래에서 올라오는 창(태블릿에서는 가운데). 바깥을 누르거나 Esc를 누르면 닫힌다. */
-export function Sheet({ title, onClose, children, footer }) {
-  const ref = useRef(null);
+/** 떠 있는 창의 공통 동작: 열리면 초점을 받고, Tab은 창 안에서만 돌고, Esc로 닫히고, 닫히면 원래 자리로 돌아간다. */
+export function useDialog(ref, onClose) {
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -64,18 +69,25 @@ export function Sheet({ title, onClose, children, footer }) {
       const items = [...ref.current.querySelectorAll(FOCUSABLE)];
       if (!items.length) return;
       const edge = e.shiftKey ? items[0] : items[items.length - 1];
-      if (document.activeElement === edge || document.activeElement === ref.current) {
+      const inside = ref.current.contains(document.activeElement);
+      if (!inside || document.activeElement === edge || document.activeElement === ref.current) {
         e.preventDefault();
         (e.shiftKey ? items[items.length - 1] : items[0]).focus();
       }
     };
-    // 초점이 창 밖에 있어도 Esc로 닫히도록 문서 전체에서 듣는다
     document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('keydown', onKey, true);
-      before?.focus?.({ preventScroll: true });
+      const target = before && before !== document.body && before.isConnected ? before : document.querySelector('.transport .go');
+      target?.focus({ preventScroll: true });
     };
   }, []);
+}
+
+/** 아래에서 올라오는 창(태블릿에서는 가운데). 바깥을 누르거나 Esc를 누르면 닫힌다. */
+export function Sheet({ title, onClose, children, footer }) {
+  const ref = useRef(null);
+  useDialog(ref, onClose);
 
   return html`
     <div class="scrim" onClick=${(e) => e.target === e.currentTarget && onClose()}>

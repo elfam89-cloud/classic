@@ -14,13 +14,13 @@ export const LEVELS = [
   ['forgot', '기억이 안 나요'],
 ];
 export const PIANOS = [
-  ['digital', '디지털피아노', '케이블로 연결하면 치는 대로 채점해요'],
-  ['acoustic', '일반 피아노', '마이크로 듣는 기능을 준비하고 있어요'],
+  ['digital', '디지털피아노', '케이블로 연결하면 피아노로 친 음을 채점해요'],
+  ['acoustic', '일반 피아노', '지금은 화면 건반으로 쳐요. 마이크 기능은 준비 중이에요'],
   ['none', '아직 없어요', '화면 건반으로 먼저 쳐 볼 수 있어요'],
 ];
 
 const LICENSES = [
-  ['Pretendard', '글꼴, SIL OFL 1.1'],
+  ['Dasi Sans (Pretendard를 줄인 글꼴)', 'SIL OFL 1.1'],
   ['VexFlow', '악보 그리기, MIT'],
   ['Preact, htm', '화면 구성, MIT · Apache 2.0'],
   ['Phosphor Icons', '아이콘, MIT'],
@@ -55,8 +55,9 @@ export function SettingsTab({ midi, onConnect }) {
         <div class="rows">
           <${Switch} label="메트로놈" note="박자 맞추기에서 들려요" checked=${s.metronome} onChange=${(v) => store.set({ metronome: v })} />
           <${Switch} label="다음 건반 표시" note="칠 건반에 색이 들어와요" checked=${s.hints} onChange=${(v) => store.set({ hints: v })} />
-          <${Switch} label="건반에 음 이름 쓰기" checked=${s.keyNames} onChange=${(v) => store.set({ keyNames: v })} />
+          <${Switch} label="건반에 계이름 표시" checked=${s.keyNames} onChange=${(v) => store.set({ keyNames: v })} />
           <${Switch} label="악보 크게 보기" checked=${s.largeScore} onChange=${(v) => store.set({ largeScore: v })} />
+          <${Row} label="예전에 배운 교본" value=${nameOf(LEVELS, s.level)} onClick=${() => setSheet('level')} />
         </div>
       </section>
 
@@ -65,7 +66,6 @@ export function SettingsTab({ midi, onConnect }) {
         <div class="rows">
           <${Row} label="디지털피아노 연결" value=${connectLabel(midi)} onClick=${onConnect} />
           <${Row} label="집에 있는 피아노" value=${nameOf(PIANOS, s.piano)} onClick=${() => setSheet('piano')} />
-          <${Row} label="예전에 배운 곳" value=${nameOf(LEVELS, s.level)} onClick=${() => setSheet('level')} />
         </div>
       </section>
 
@@ -81,7 +81,7 @@ export function SettingsTab({ midi, onConnect }) {
 
     ${(sheet === 'piano' || sheet === 'level') &&
     html`
-      <${Sheet} title=${sheet === 'piano' ? '집에 있는 피아노' : '예전에 배운 곳'} onClose=${close}>
+      <${Sheet} title=${sheet === 'piano' ? '집에 있는 피아노' : '예전에 배운 교본'} onClose=${close}>
         <div class="options">
           ${(sheet === 'piano' ? PIANOS : LEVELS).map(([id, name, note]) => html`
             <button type="button" aria-pressed=${s[sheet] === id} onClick=${() => pick(sheet, id)}><b>${name}</b>${note && html`<small>${note}</small>`}</button>

@@ -15,7 +15,6 @@ export function Shell({ tab, onTab, children }) {
     <div class="shell">
       <main class=${`tab-page tab-${tab}`} id="main">${children}</main>
       <nav class="tabs" aria-label="주 메뉴">
-        <p class="tabs-brand" aria-hidden="true">다시,<br />피아노</p>
         ${TABS.map(([id, label, Icon, IconOn]) => html`
           <button type="button" aria-current=${tab === id ? 'page' : null} onClick=${() => onTab(id)}>
             <${tab === id ? IconOn : Icon} />

@@ -7,7 +7,7 @@ import { splitPitch } from '../engine/notation.js';
 const INK = '#141414';
 const MUTED = '#767673';
 const STAFF = '#8E8E8A'; // 오선
-const TEXT_FONT = 'Pretendard Variable, Pretendard, sans-serif';
+const TEXT_FONT = 'Dasi Sans, sans-serif';
 const SYSTEM_HEIGHT = 206; // 큰보표 한 줄의 높이
 const BASS_OFFSET = 92; // 높은음자리표 줄에서 낮은음자리표 줄까지
 const LEFT = 20;
@@ -16,6 +16,24 @@ const WHOLE_MEASURE_REST = { 4: 'w', 3: 'hd', 2: 'h', 1: 'q' };
 const NONE = {};
 const NOTHING = [];
 const STATE_CLASSES = ['st-ok', 'st-off', 'st-miss', 'st-now', 'dim'];
+
+// 악보 그리는 도구(vexflow.js)는 크기가 커서 필요할 때 한 번만 불러온다.
+let loading = null;
+export function loadVex() {
+  if (window.Vex?.Flow) return Promise.resolve();
+  loading ??= new Promise((ok, fail) => {
+    const script = document.createElement('script');
+    script.src = 'vendor/vexflow.js';
+    script.onload = ok;
+    script.onerror = () => {
+      loading = null;
+      script.remove();
+      fail(new Error('vexflow'));
+    };
+    document.head.append(script);
+  });
+  return loading;
+}
 
 function buildNotes(VF, specs, clef, restBeats) {
   if (!specs) {
@@ -113,12 +131,14 @@ function drawScore(host, piece, timeline, cssWidth, { scale, only, strip }) {
         .setContext(ctx)
         .draw();
 
-      // 마디 번호 (코멘트가 "3마디"처럼 짚어 주기 때문에 모든 마디에 적는다)
-      ctx.save();
-      ctx.setFont(TEXT_FONT, 10.5, '500');
-      ctx.setFillStyle(MUTED);
-      ctx.fillText(String(m + 1), x + 3, y + 33);
-      ctx.restore();
+      // 마디 번호. 출판 악보처럼 줄의 첫 마디에만 적는다. 마디마다 적으면 손가락 번호와 헷갈린다.
+      if (first) {
+        ctx.save();
+        ctx.setFont(TEXT_FONT, 11, '500');
+        ctx.setFillStyle(MUTED);
+        ctx.fillText(String(m + 1), x, y + 22);
+        ctx.restore();
+      }
 
       const measure = timeline.measures[m];
       const upper = buildNotes(VF, measure.rh, 'treble', timeline.beatsPerMeasure);
@@ -156,18 +176,20 @@ function drawScore(host, piece, timeline, cssWidth, { scale, only, strip }) {
   return { notes, height: Math.ceil(height * scale), width: cssWidth, scale, layer: host.querySelector('svg') };
 }
 
-/** 놓친 음에는 색과 함께 ×표를 단다. 색을 구별하기 어려운 사람도 알아볼 수 있게. */
+/** 놓친 음에는 ×, 어긋난 음에는 △를 색과 함께 단다. 색을 구별하기 어려운 사람도 알아볼 수 있게. */
 function markMisses({ notes, layer }, states) {
   layer.querySelector('.misses')?.remove();
   const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   group.setAttribute('class', 'misses');
   for (const [key, note] of notes) {
-    if (states[key] !== 'miss') continue;
+    const state = states[key];
+    if (state !== 'miss' && state !== 'off') continue;
     const x = note.x + 6;
-    const y = note.system * SYSTEM_HEIGHT + (key.split(':')[1] === 'rh' ? 97 : 117);
-    const cross = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    cross.setAttribute('d', `M${x - 4} ${y - 4}l8 8m0-8l-8 8`);
-    group.append(cross);
+    const y = note.system * SYSTEM_HEIGHT + (key.split(':')[1] === 'rh' ? 102 : 201);
+    const mark = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    mark.setAttribute('d', state === 'miss' ? `M${x - 4} ${y - 4}l8 8m0-8l-8 8` : `M${x - 4.5} ${y + 3.5}l4.5-8 4.5 8z`);
+    mark.setAttribute('class', state);
+    group.append(mark);
   }
   layer.append(group);
 }
@@ -181,18 +203,29 @@ function markMisses({ notes, layer }, states) {
  *   scale?: number,                              악보 크기 비율
  *   range?: {from: number, to: number}|null,     이 마디만 연습(나머지는 흐리게)
  *   only?: {from: number, to: number}|null,      이 마디만 그리기(발췌)
+ *   fit?: boolean,                               한 줄이 화면 높이에 꼭 맞게(폰 가로)
  *   strip?: boolean                              한 줄로 길게 그리기(미리보기)
  * }} props
  */
-export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, dimHand = null, scale = 1, range = null, only = null, strip = false }) {
+export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, dimHand = null, scale = 1, range = null, only = null, strip = false, fit = false }) {
   const wrapRef = useRef(null);
   const hostRef = useRef(null);
   const cursorRef = useRef(null);
   const drawn = useRef(null);
   const lastSystem = useRef(-1);
   const [width, setWidth] = useState(0);
+  const [room, setRoom] = useState(0); // 악보 칸의 높이
+  const [vex, setVex] = useState(() => (window.Vex?.Flow ? 'ok' : 'wait'));
   const [height, setHeight] = useState(SYSTEM_HEIGHT);
   const [fontsReady, setFontsReady] = useState(false);
+
+  const load = () => {
+    setVex('wait');
+    loadVex().then(() => setVex('ok'), () => setVex('fail'));
+  };
+  useLayoutEffect(() => {
+    if (vex !== 'ok') load();
+  }, []);
 
   // 손가락 번호와 마디 번호의 글꼴이 늦게 도착하면 한 번 다시 그린다.
   useLayoutEffect(() => {
@@ -208,6 +241,7 @@ export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, d
     const measure = () => {
       const style = getComputedStyle(wrap);
       setWidth(Math.max(280, Math.floor(wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))));
+      setRoom(wrap.clientHeight);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -242,18 +276,20 @@ export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, d
     if (anchor.system !== lastSystem.current) {
       lastSystem.current = anchor.system;
       const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      wrapRef.current.scrollTo({ top: Math.max(0, (anchor.system * SYSTEM_HEIGHT - 4) * k), behavior: calm ? 'auto' : 'smooth' });
+      // 앞줄의 손가락 번호가 위에 비치지 않을 만큼만 올린다. 첫 줄에서는 움직이지 않는다.
+      const top = anchor.system ? parseFloat(getComputedStyle(wrapRef.current).paddingTop) + (anchor.system * SYSTEM_HEIGHT + 4) * k : 0;
+      wrapRef.current.scrollTo({ top, behavior: calm ? 'auto' : 'smooth' });
     }
   };
 
   useLayoutEffect(() => {
-    if (!width) return;
-    drawn.current = drawScore(hostRef.current, piece, timeline, width, { scale, only, strip });
+    if (!width || vex !== 'ok') return;
+    drawn.current = drawScore(hostRef.current, piece, timeline, width, { scale: fit && room ? Math.min(1.15, room / SYSTEM_HEIGHT) : scale, only, strip });
     setHeight(drawn.current.height);
     lastSystem.current = -1;
     paint();
     placeCursor();
-  }, [piece, timeline, width, scale, only?.from, only?.to, strip, fontsReady]);
+  }, [piece, timeline, width, scale, only?.from, only?.to, strip, fontsReady, vex, fit ? room : 0]);
 
   useLayoutEffect(paint, [states, current, dimHand, range]);
   useLayoutEffect(placeCursor, [current]);
@@ -263,6 +299,7 @@ export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, d
       <div class="score-paper" style=${`height:${height}px${strip && drawn.current ? `;width:${drawn.current.width}px` : ''}`}>
         <div class="score-svg" ref=${hostRef} role="img" aria-label=${`${piece.title} 악보`}></div>
         <div class="score-cursor" ref=${cursorRef} hidden aria-hidden="true"></div>
+        ${vex === 'fail' && html`<div class="score-fail" role="alert"><p>악보를 불러오지 못했어요.</p><button type="button" class="btn outline" onClick=${load}>다시 불러오기</button></div>`}
       </div>
     </div>
   `;

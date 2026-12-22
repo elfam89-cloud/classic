@@ -3,12 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { existsSync } from 'node:fs';
-import { PIECES, COURSES, coursePieces, courseOf, describeStep } from '../js/data/pieces.js';
+import { PIECES, COURSES, coursePieces, describeStep } from '../js/data/pieces.js';
 import { pitchToMidi, parseMeasure, midiToSolfege } from '../js/engine/notation.js';
 import { buildTimeline, selectHands, cutRange, targetPitches } from '../js/engine/timeline.js';
 import { WaitGrader, TempoGrader, scoreWait, scoreTempo, timingWindows, PASS_SCORE } from '../js/engine/graders.js';
 import { coachNote } from '../js/engine/feedback.js';
-import { store } from '../js/store.js';
+import { dayKey, store } from '../js/store.js';
 
 const piece = (id) => PIECES.find((p) => p.id === id);
 const tempoGrader = (id, hands, beatSec = 0.6) => {
@@ -151,12 +151,22 @@ test('박자 맞추기: 점점 빨라지는 습관을 잡아낸다', () => {
 test('코멘트: 상황에 맞는 다음 연습을 권한다', () => {
   const failed = { mode: 'tempo', total: 55, pitch: 60, rhythm: 50, noteCount: 20, meanDelta: 0, drift: 0, worstMeasure: { measure: 3, errors: 3 }, counts: { perfect: 5, good: 3, early: 1, late: 1, miss: 10, wrong: 2 } };
   const base = { score: failed, hasBoth: true };
-  assert.match(coachNote({ ...base, speed: 1, hands: 'both' }).detail, /속도를 한 단계 낮추면/);
-  assert.match(coachNote({ ...base, speed: 0.6, hands: 'both' }).title, /한 손씩/);
+  assert.match(coachNote({ ...base, speed: 1, hands: 'both' }).detail, /천천히 치면서/);
+  assert.match(coachNote({ ...base, speed: 0.6, hands: 'both' }).title, /한 손부터/);
   assert.match(coachNote({ ...base, speed: 0.6, hands: 'rh' }).detail, /음 익히기/);
 
   const shaky = { ...failed, total: 88, counts: { perfect: 17, good: 1, early: 0, late: 1, miss: 1, wrong: 0 } };
-  assert.match(coachNote({ score: shaky, speed: 1, hands: 'both', hasBoth: true }).title, /4마디/);
+  assert.match(coachNote({ score: shaky, speed: 1, hands: 'both', hasBoth: true }).title, /4번째 마디/);
+
+  // 남은 단계가 있는데 '다음 곡으로'라고 말하지 않는다
+  const perfect = { ...failed, total: 100, pitch: 100, rhythm: 100, worstMeasure: null, counts: { perfect: 20, good: 0, early: 0, late: 0, miss: 0, wrong: 0 } };
+  const full = { score: perfect, speed: 1, hands: 'both', hasBoth: true };
+  assert.match(coachNote({ ...full, complete: true }).detail, /다음 곡/);
+  assert.match(coachNote({ ...full, complete: false }).detail, /남은 단계/);
+  assert.match(coachNote({ ...full, hands: 'rh' }).detail, /양손으로/);
+  assert.match(coachNote({ ...full, range: { from: 0, to: 1 } }).detail, /처음부터/);
+  const first = { ...shaky, worstMeasure: { measure: 0, errors: 2 } };
+  assert.doesNotMatch(coachNote({ score: first, speed: 1, hands: 'both', hasBoth: true }).detail, /앞 마디/);
 
   const wait = { mode: 'wait', total: 100, pitch: 100, rhythm: null, noteCount: 17, worstMeasure: null, counts: { ok: 17, corrected: 0, wrong: 0 } };
   assert.match(coachNote({ score: wait, speed: 0.6, hands: 'both', hasBoth: false }).detail, /메트로놈에 맞춰/);
@@ -203,7 +213,6 @@ test('과정 데이터: 모든 곡이 한 과정에만 있고, 단계 이름과 
   const cover = (name) => existsSync(new URL(`../assets/covers/${name}.webp`, import.meta.url));
   for (const c of COURSES) assert.ok(cover(c.cover), `과정 표지 ${c.cover}`);
   for (const p of PIECES) {
-    assert.ok(courseOf(p.id), p.id);
     assert.ok(cover(p.cover), `곡 표지 ${p.cover}`);
     assert.equal(new Set(p.steps.map((s) => s.id)).size, p.steps.length, `${p.id} 단계 id 중복`);
     for (const step of p.steps) {
@@ -219,10 +228,10 @@ test('기록: 단계를 통과하면 다음 단계로 넘어가고, 구간 연�
   const p = piece('butterfly');
   assert.equal(store.progress(p).next.id, 'wait-rh');
   const run = { mode: 'wait', hands: 'rh', speed: 0.6, score: 90, pitch: 90 };
-  assert.equal(store.recordRun(p.id, { ...run, stepId: 'wait-rh', passed: true, range: { from: 0, to: 1 } }).firstPass, false);
+  store.recordRun(p.id, { ...run, stepId: 'wait-rh', passed: true, range: { from: 0, to: 1 } });
   assert.equal(store.progress(p).done, 0);
-  assert.equal(store.recordRun(p.id, { ...run, stepId: 'wait-rh', passed: true }).firstPass, true);
-  assert.equal(store.recordRun(p.id, { ...run, stepId: 'wait-rh', passed: true }).firstPass, false);
+  store.recordRun(p.id, { ...run, stepId: 'wait-rh', passed: true });
+  store.recordRun(p.id, { ...run, stepId: 'wait-rh', passed: true });
   assert.equal(store.progress(p).done, 1);
   assert.equal(store.progress(p).next.id, 'tempo-rh-60');
   store.recordRun(p.id, { mode: 'tempo', hands: 'rh', speed: 0.6, score: 70, pitch: 80, rhythm: 60, passed: false, stepId: 'tempo-rh-60' });
@@ -232,6 +241,7 @@ test('기록: 단계를 통과하면 다음 단계로 넘어가고, 구간 연�
   assert.equal(store.streak(), 1);
   assert.equal(store.week().filter((d) => d.today && d.practiced).length, 1);
   assert.equal(store.month(2026, 1).filter(Boolean).length, 28);
+  assert.equal(store.coverOf(dayKey(), piece), 'butterfly');
   store.clearRecords();
   assert.equal(store.progress(p).done, 0);
 });

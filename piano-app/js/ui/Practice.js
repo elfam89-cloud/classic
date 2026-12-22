@@ -1,6 +1,6 @@
 // 연습 화면: 악보를 보며 치고, 채점받고, 결과를 본다.
 //   음 익히기(wait)     = 맞는 건반을 칠 때까지 악보가 기다린다
-//   박자 맞추기(tempo)  = 메트로놈에 맞춰 악보가 흐른다 (음정 + 박자 채점, 80점 이상이면 통과)
+//   박자 맞추기(tempo)  = 메트로놈에 맞춰 악보가 흐른다 (음정 + 박자 채점, 80점 이상이면 단계 완료)
 
 import { html, useState, useEffect, useRef, useMemo } from '../lib.js';
 import { describeStep } from '../data/pieces.js';
@@ -15,7 +15,7 @@ import { ScoreView } from './ScoreView.js';
 import { PianoKeys } from './PianoKeys.js';
 import { Result } from './Result.js';
 import { Choice, IconButton, Sheet, Switch } from './parts.js';
-import { Close, Pause, Play, Sliders, Speaker } from './icons.js';
+import { Close, Play, Sliders, Speaker } from './icons.js';
 import { useViewport } from './viewport.js';
 
 const NO_HINTS = new Map();
@@ -23,7 +23,7 @@ const HAND_NAMES = { rh: '오른손', lh: '왼손' };
 const COUNT_WORDS = ['하나', '둘', '셋', '넷', '다섯', '여섯'];
 const MODES = [['wait', '음 익히기'], ['tempo', '박자 맞추기']];
 const HANDS = [['rh', '오른손'], ['lh', '왼손'], ['both', '양손']];
-const SPEEDS = [[0.6, '60%'], [0.8, '80%'], [1, '100%']];
+const SPEEDS = [[0.6, '천천히'], [0.8, '조금 느리게'], [1, '원래 빠르기']];
 
 /** 지금 설정과 같은 연습 단계. 없으면 자유 연습이다. */
 function matchStep(piece, { mode, hands, speed }) {
@@ -63,6 +63,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
   const [count, setCount] = useState(null);
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState(null);
+  const [silent, setSilent] = useState(false); // 방금 연주에 들어온 음이 하나도 없었다
 
   const selection = useMemo(
     () => cutRange(timeline, selectHands(timeline, hasBoth ? hands : 'both'), range),
@@ -123,6 +124,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     setStates({});
     setProgress(0);
     setResult(null);
+    setSilent(false);
   };
 
   // ── 연주 끝 ──
@@ -132,11 +134,18 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     const grader = session.grader;
     if (!grader) return;
     const run = live.current;
+    // 건반을 한 번도 안 누른 채 끝났으면 기록하지 않는다.
+    if (run.mode === 'tempo' && !grader.extras.length && grader.items.every((i) => i.status === 'pending' || i.status === 'miss')) {
+      stop();
+      clearMarks();
+      setSilent(true);
+      return;
+    }
     const score = run.mode === 'wait' ? scoreWait(grader) : scoreTempo(grader);
-    // 음 익히기는 끝까지 치면 통과, 박자 맞추기는 80점부터 통과다.
+    // 음 익히기는 끝까지 치면 완료, 박자 맞추기는 80점부터 완료다.
     const passed = score.mode === 'wait' || score.total >= PASS_SCORE;
     const wasComplete = store.progress(piece).complete;
-    const { firstPass } = store.recordRun(piece.id, {
+    store.recordRun(piece.id, {
       stepId: matchStep(piece, run)?.id || null,
       mode: run.mode,
       hands: hasBoth ? run.hands : 'both',
@@ -147,8 +156,9 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
       passed,
       range: run.range,
     });
-    const pieceDone = !wasComplete && store.progress(piece).complete;
-    const note = coachNote({ score, speed: run.speed, hands: run.hands, hasBoth });
+    const { complete } = store.progress(piece);
+    const pieceDone = !wasComplete && complete;
+    const note = coachNote({ score, speed: run.speed, hands: run.hands, hasBoth, range: run.range, complete });
 
     if (run.mode === 'tempo') {
       const final = {};
@@ -160,7 +170,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     setPhase('done');
     setCurrent([]);
     setHints(NO_HINTS);
-    setResult({ score, passed, firstPass, pieceDone, note, range: run.range });
+    setResult({ score, passed, pieceDone, note, range: run.range });
   };
 
   // ── 음 익히기 ──
@@ -199,7 +209,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     if (grader.done) {
       setCurrent([]);
       setHints(NO_HINTS);
-      later(finish, 450);
+      later(() => session.grader === grader && finish(), 450);
     } else {
       pointAt(upcoming);
       setHints(hintsOf(upcoming));
@@ -253,8 +263,10 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     const t = (performance.now() - session.zero) / 1000;
 
     if (session.phase === 'countin') {
-      if (t < 0) setCount(session.countBeats - Math.ceil(-t / session.beatSec) + 1);
-      else {
+      if (t < 0) {
+        const n = session.countBeats - Math.ceil(-t / session.beatSec) + 1;
+        setCount(n > 0 ? n : null);
+      } else {
         session.phase = 'playing';
         setPhase('playing');
         setCount(null);
@@ -302,11 +314,12 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
 
   // ── 모범 연주 ──
 
-  const startDemo = () => {
+  /** pace = 원래 빠르기의 몇 배로 들려줄지 */
+  const startDemo = (pace) => {
     synth.ensure();
     stop();
     clearMarks();
-    const beatSec = 60 / (piece.tempo * live.current.speed);
+    const beatSec = 60 / (piece.tempo * pace);
     const lead = 0.15;
     const begin = synth.now + lead;
     for (const event of timeline.events) {
@@ -316,6 +329,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     }
     Object.assign(session, {
       beatSec,
+      pace,
       cursor: -1,
       zero: performance.now() + (lead + synth.latency) * 1000,
       end: timeline.totalBeats * beatSec + 0.3,
@@ -349,6 +363,13 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     else startTempo();
   };
 
+  // 음 익히기의 마지막 음을 친 직후에 누르면, 버리지 않고 바로 결과를 보여 준다.
+  const press = () => {
+    if (phase !== 'countin' && phase !== 'playing' && phase !== 'demo') start();
+    else if (live.current.mode === 'wait' && session.grader?.done) finish();
+    else stop();
+  };
+
   const busy = phase === 'countin' || phase === 'playing' || phase === 'demo';
 
   // 입력 받기. 함수가 매번 새로 만들어지므로 최신 것을 ref로 가리킨다.
@@ -376,6 +397,9 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     };
   }, []);
 
+  const stopNow = useRef(stop);
+  stopNow.current = stop;
+
   // 연습 화면이 떠 있는 동안에는 기기 화면이 꺼지지 않게 한다. 지원하지 않는 기기에서는 조용히 넘어간다.
   useEffect(() => {
     let lock = null;
@@ -388,7 +412,11 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
         // 허용되지 않는 환경
       }
     };
-    const onVisible = () => document.visibilityState === 'visible' && keepAwake();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') return keepAwake();
+      // 다른 앱으로 넘어가면 메트로놈에 맞추던 연주는 멈춘다. 음 익히기는 기다려 주는 방식이라 그 자리에 둔다.
+      if (session.phase === 'demo' || (session.grader && live.current.mode === 'tempo')) stopNow.current();
+    };
     keepAwake();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -402,12 +430,15 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
   const change = (patch) => {
     stop();
     clearMarks();
-    setSetup((prev) => ({ ...prev, range: null, ...patch }));
+    setSetup((prev) => ({ ...prev, ...patch }));
   };
 
   useEffect(() => {
-    if (listen) startDemo();
+    if (listen) startDemo(1);
   }, []);
+
+  // 화면을 돌려 건반 범위가 바뀌면 눌린 채로 남은 건반을 푼다.
+  useEffect(() => setPressed(new Set()), [low, high]);
 
   // 진행 막대는 마디 단위. 지금 커서가 있는 마디까지 채운다.
   const from = selection.firstMeasure;
@@ -416,23 +447,31 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
   const here = current.length ? Number(current[0].split(':')[0]) - (phase === 'demo' ? 0 : from) : phase === 'done' ? bars : -1;
 
   const cramped = narrow && hasBoth && hands === 'both' && midi.status !== 'connected';
+  // 피아노가 있다고 답했지만 연결되지 않은 사람은 진짜 피아노를 치고 있을 수 있다.
+  const unheard = midi.status !== 'connected' && ['digital', 'acoustic'].includes(store.settings.piano);
   let status;
-  if (phase === 'countin') status = '예비박을 듣고 들어가요';
-  else if (phase === 'demo') status = '모범 연주';
+  if (phase === 'countin') status = `${COUNT_WORDS[timeline.beatsPerMeasure - 1]}까지 듣고 첫 음을 쳐요`;
+  else if (phase === 'demo') status = session.pace < 1 ? '느리게 들려주고 있어요' : '원래 이렇게 들려요';
   else if (phase === 'playing' && mode === 'wait') {
     const target = selection.targets[progress];
     status = target && html`<b>${target.notes.map((n) => `${hasBoth ? `${HAND_NAMES[n.hand]} ` : ''}${n.pitches.map(midiToSolfege).join(' ')}`).join(', ')}</b>`;
-  } else if (phase === 'playing') status = html`<b>${from + Math.max(0, here) + 1}마디</b>, ${label.meta}`;
+  } else if (phase === 'playing') status = html`<b>${from + Math.max(0, here) + 1}번째 마디</b>, ${label.meta}`;
+  else if (silent) status = '들어온 음이 없어요. 화면 건반을 눌러 주세요';
+  else if (unheard) status = '화면 건반을 눌러 주세요';
   else if (cramped) status = '폰을 가로로 돌리면 건반이 커져요';
-  else if (mode === 'wait') status = '맞는 건반을 칠 때까지 기다려요';
-  else status = `${timeline.beatsPerMeasure}박을 세고 시작해요`;
+  else if (mode === 'wait') status = '칠 때까지 악보가 기다려요';
+  else status = `${COUNT_WORDS.slice(0, timeline.beatsPerMeasure).join(', ')}을 세고 시작해요`;
 
   const dimHand = hasBoth && hands !== 'both' ? (hands === 'rh' ? 'lh' : 'rh') : null;
-  const rangeText = range && (range.from === range.to ? `${range.from + 1}마디만` : `${range.from + 1}~${range.to + 1}마디만`);
+  const rangeText = range && (range.from === range.to ? `${range.from + 1}번째 마디만` : `${range.from + 1}~${range.to + 1}마디만`);
+
+  let about = '연습 단계에 없는 설정이에요. 기록에는 남지만 단계 완료에는 들어가지 않아요.';
+  if (range) about = `${rangeText} 연습하는 중이에요. 단계 완료에는 들어가지 않아요.`;
+  else if (step) about = `이 곡의 ${piece.steps.indexOf(step) + 1}단계예요. ${mode === 'wait' ? '끝까지 치면' : `${PASS_SCORE}점 이상이면`} 완료돼요.`;
 
   const goNext = () => {
     const next = store.progress(piece).next;
-    if (next) change({ mode: next.mode, hands: next.hands, speed: next.speed });
+    if (next) change({ mode: next.mode, hands: next.hands, speed: next.speed, range: null });
     else if (nextPiece) onNextPiece(nextPiece.id);
     else onClose();
   };
@@ -444,7 +483,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
         <${IconButton} label="연습 끝내기" onClick=${onClose}><${Close} /><//>
         <div class="p-name">
           <h1>${piece.title}</h1>
-          <p>${phase === 'demo' ? '모범 연주' : `${label.title}${rangeText ? `, ${rangeText}` : ''}`}</p>
+          <p>${phase === 'demo' ? '들어 보기' : `${label.title}${rangeText ? `, ${rangeText}` : ''}`}</p>
         </div>
         <${IconButton} label="연습 설정" aria-haspopup="dialog" onClick=${() => { stop(); setSheet(true); }}><${Sliders} /><//>
         <div class="p-progress" aria-hidden="true">
@@ -453,15 +492,15 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
       </header>
 
       <div class="stage">
-        <${ScoreView} piece=${piece} timeline=${timeline} states=${states} current=${current} dimHand=${phase === 'demo' ? null : dimHand} scale=${scoreScale} range=${phase === 'demo' ? null : range} />
+        <${ScoreView} piece=${piece} timeline=${timeline} states=${states} current=${current} dimHand=${phase === 'demo' ? null : dimHand} scale=${scoreScale} fit=${viewport.h < 500} range=${phase === 'demo' ? null : range} />
         ${count !== null && html`<div class="count" aria-live="assertive"><span key=${count}>${COUNT_WORDS[count - 1] || count}</span></div>`}
       </div>
 
       <div class="transport">
         <p aria-live="polite">${status}</p>
-        ${!busy && html`<button type="button" class="btn outline" onClick=${startDemo}><${Speaker} size=${20} />들어 보기</button>`}
-        <button type="button" class="btn go" onClick=${busy ? stop : start}>
-          ${busy ? html`<${Pause} size=${18} />멈춤` : html`<${Play} size=${18} />시작`}
+        ${!busy && html`<button type="button" class="btn outline" onClick=${() => startDemo(mode === 'wait' ? 1 : speed)}><${Speaker} size=${20} />들어 보기</button>`}
+        <button type="button" class="btn go" onClick=${press}>
+          ${busy ? html`<${Close} size=${18} />그만하기` : html`<${Play} size=${18} />시작`}
         </button>
       </div>
 
@@ -485,11 +524,12 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
           <div class="field"><h3>방식</h3><${Choice} label="방식" value=${mode} options=${MODES} onChange=${(v) => change({ mode: v })} /></div>
           ${hasBoth && html`<div class="field"><h3>손</h3><${Choice} label="손" value=${hands} options=${HANDS} onChange=${(v) => change({ hands: v })} /></div>`}
           ${mode === 'tempo' && html`<div class="field"><h3>빠르기</h3><${Choice} label="빠르기" value=${speed} options=${SPEEDS} onChange=${(v) => change({ speed: v })} /></div>`}
-          <p class="soft-text">${step ? `이 곡의 ${piece.steps.indexOf(step) + 1}단계예요. 통과하면 다음 단계로 넘어가요.` : '자유 연습이에요. 기록은 남지만 단계로 세지 않아요.'}</p>
+          <p class="soft-text">${about}</p>
+          ${range && html`<button type="button" class="btn plain" onClick=${() => change({ range: null })}>처음부터 치기</button>`}
           <div class="rows">
             <${Switch} label="메트로놈" note="박자 맞추기에서 들려요" checked=${metronome} onChange=${(v) => store.set({ metronome: v })} />
             <${Switch} label="다음 건반 표시" checked=${showHints} onChange=${(v) => store.set({ hints: v })} />
-            <${Switch} label="건반에 음 이름 쓰기" checked=${keyNames} onChange=${(v) => store.set({ keyNames: v })} />
+            <${Switch} label="건반에 계이름 표시" checked=${keyNames} onChange=${(v) => store.set({ keyNames: v })} />
             <${Switch} label="악보 크게 보기" checked=${largeScore} onChange=${(v) => store.set({ largeScore: v })} />
           </div>
         <//>
@@ -507,6 +547,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
         onRetry=${start}
         onNext=${goNext}
         onDrill=${drill}
+        onSlower=${mode === 'tempo' && speed > 0.6 ? () => change({ speed: 0.6 }) : null}
         onFull=${() => change({ range: null })}
         onClose=${onClose}
       />`}

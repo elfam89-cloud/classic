@@ -17,7 +17,7 @@ function Row({ piece, number, onOpen }) {
       <span class="no">${number}</span>
       <${Cover} name=${piece.cover} thumb=${true} />
       <span class="text"><b>${piece.title}</b><small>${line}</small></span>
-      ${progress.complete ? html`<span class="done-mark"><${Check} size=${14} /></span>` : html`<${Next} size=${16} class="go-mark" />`}
+      ${progress.complete ? html`<span class="done-mark">${progress.best != null && html`<span class="sr-only">완료</span>`}<${Check} size=${14} /></span>` : html`<${Next} size=${16} class="go-mark" />`}
     </button>
   `;
 }
