@@ -84,10 +84,26 @@ export function useDialog(ref, onClose) {
   }, []);
 }
 
-/** 아래에서 올라오는 창(태블릿에서는 가운데). 바깥을 누르거나 Esc를 누르면 닫힌다. */
+/** 아래에서 올라오는 창(태블릿에서는 가운데). 바깥을 누르거나 Esc나 기기의 '뒤로'를 누르면 닫힌다. */
 export function Sheet({ title, onClose, children, footer }) {
   const ref = useRef(null);
   useDialog(ref, onClose);
+  // 창이 열려 있는 동안 브라우저 기록을 한 칸 쌓아 둔다. '뒤로'는 그 칸만 걷어 내므로 아래 화면은 그대로 남는다.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    try {
+      window.history.pushState({ ...window.history.state, sheet: true }, '');
+    } catch {
+      // 기록을 쓸 수 없는 환경
+    }
+    const onPop = () => close.current();
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (window.history.state?.sheet) window.history.back();
+    };
+  }, []);
 
   return html`
     <div class="scrim" onClick=${(e) => e.target === e.currentTarget && onClose()}>

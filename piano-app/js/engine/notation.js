@@ -28,6 +28,12 @@ export function midiToSolfege(pitch) {
   return SOLFEGE[((pitch % 12) + 12) % 12];
 }
 
+/** 몇 번째 마디인지(0부터 센 번호). 「3마디」는 '마디 세 개'로도 읽히므로 차례는 항상 이렇게 부른다. */
+export const barName = (index) => (index ? `${index + 1}번째 마디` : '첫 번째 마디');
+
+/** 구간 연습의 이름. 예: 「첫 마디만」, 「2~3마디만」 */
+export const rangeName = ({ from, to }) => (from < to ? `${from + 1}~${to + 1}마디만` : from ? `${from + 1}번째 마디만` : '첫 마디만');
+
 export function isBlackKey(pitch) {
   return [1, 3, 6, 8, 10].includes(((pitch % 12) + 12) % 12);
 }

@@ -25,21 +25,32 @@ const HOME = { tab: 'home', course: 'first', stack: [] };
 // 지금 화면의 위치. 미리보기 페이지가 새 버전으로 바뀔 때 같은 곳으로 돌아오기 위해 기억해 둔다.
 let place = HOME;
 
-// 휴대폰의 '뒤로' 버튼과 화면 쓸어 넘기기가 앱을 닫지 않고 앞 화면으로 가도록, 화면을 쌓을 때 브라우저 기록도 함께 쌓는다.
+// 휴대폰의 '뒤로' 버튼과 화면 쓸어 넘기기가 앱을 닫지 않고 앞 화면으로 가도록, 화면을 옮길 때 브라우저 기록도 함께 쌓는다.
+// (아래에서 올라오는 창은 parts.js의 Sheet, 첫 질문은 Onboarding.js가 스스로 쌓는다.)
 // 미리보기 틀처럼 기록을 쓸 수 없는 곳에서는 조용히 넘어간다.
-function remember(how, stack, pushed) {
+function remember(how, { stack, tab }, pushed) {
   try {
-    window.history[how]({ stack, pushed }, '');
-    return true;
+    window.history[how]({ stack, tab, pushed }, '');
   } catch {
-    return false;
+    // 기록을 쓸 수 없는 환경
   }
 }
 const pushedHere = () => !!window.history.state?.pushed;
+try {
+  window.history.scrollRestoration = 'manual'; // 스크롤 위치는 앱이 직접 기억한다
+} catch {
+  // 위와 같음
+}
+
+/** 새로고침해도 보던 화면이 그대로 나오게, 브라우저 기록에 적어 둔 위치를 읽는다. */
+function lastPlace() {
+  const { stack = [], tab = 'home' } = window.history.state || {};
+  return { tab, stack: stack.filter((s) => findPiece(s.id)).map(({ listen, ...screen }) => screen) };
+}
 
 function App({ saved }) {
   // stack = 탭 위에 쌓인 화면들. { name: 'piece', id } 또는 { name: 'practice', id, step, listen }
-  const [nav, setNav] = useState({ ...HOME, ...saved });
+  const [nav, setNav] = useState(() => ({ ...HOME, ...lastPlace(), ...saved }));
   const [midi, setMidi] = useState({ status: midiSupported() ? 'idle' : 'unsupported', devices: [] });
   const [connecting, setConnecting] = useState(false);
   const [, redraw] = useState(0);
@@ -68,35 +79,52 @@ function App({ saved }) {
   };
   const goNow = useRef(go);
   goNow.current = go;
-  const travel = (stack) => {
-    remember('pushState', stack, true);
-    go({ stack });
+  /** 새 화면으로. '뒤로'를 누르면 지금 화면으로 돌아온다. */
+  const travel = (change) => {
+    remember('pushState', { ...nav, ...change }, true);
+    go(change);
+  };
+  /** 지금 화면을 다른 화면으로 바꿔치기. '뒤로'를 눌러도 지금 화면은 나오지 않는다. */
+  const replace = (change) => {
+    remember('replaceState', { ...nav, ...change }, pushedHere());
+    go(change);
   };
   const push = (screen) => {
     if (screen.name === 'piece') delete scrolls.current[`${nav.stack.length + 1}:piece:${screen.id}`];
-    travel([...nav.stack, screen]);
+    travel({ stack: [...nav.stack, screen] });
   };
-  const back = () => (pushedHere() ? window.history.back() : go((prev) => ({ stack: prev.stack.slice(0, -1) })));
+  const back = () => (pushedHere() ? window.history.back() : replace({ stack: nav.stack.slice(0, -1) }));
+  // 홈이 아닌 탭에서 '뒤로'를 누르면 홈으로 간다. 탭끼리 옮긴 것은 쌓지 않는다.
+  const openTab = (tab, course = nav.course) => {
+    if (tab === nav.tab) return go({ course });
+    if (tab === 'home' && pushedHere()) return window.history.back();
+    return nav.tab === 'home' ? travel({ tab, course }) : replace({ tab, course });
+  };
+
+  // 기록을 여러 칸 되감은 다음에 할 일. 되감기는 잠시 뒤에 끝나므로 popstate에서 이어서 한다.
+  const pending = useRef(null);
+  const rewind = (steps, then) => {
+    if (steps < 1 || !pushedHere()) return then();
+    pending.current = then;
+    return window.history.go(-steps);
+  };
   // 다음 곡으로: 끝낸 곡의 화면들은 기록에서도 걷어 낸다. 뒤로 가면 끝낸 곡이 아니라 홈이 나온다.
-  const swap = useRef(null);
   const openNext = (id) => {
-    const stack = [{ name: 'piece', id }];
-    if (nav.stack.length > 1 && pushedHere()) {
-      swap.current = stack;
-      window.history.go(1 - nav.stack.length);
-    } else {
-      remember('replaceState', stack, pushedHere());
-      go({ stack });
-    }
+    delete scrolls.current[`1:piece:${id}`];
+    rewind(nav.stack.length - 1, () => replace({ stack: [{ name: 'piece', id }] }));
   };
   useEffect(() => {
-    remember('replaceState', nav.stack, false);
+    remember('replaceState', nav, pushedHere());
     const onPop = (e) => {
-      const stack = swap.current || e.state?.stack || [];
-      if (swap.current) remember('replaceState', stack, true);
-      swap.current = null;
+      if (pending.current) {
+        const then = pending.current;
+        pending.current = null;
+        then();
+        return;
+      }
+      const { stack = [], tab = 'home' } = e.state || {};
       setConnecting(false);
-      goNow.current({ stack });
+      goNow.current({ stack, tab });
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -157,12 +185,14 @@ function App({ saved }) {
   }, [screenKey, onboarded]);
 
   if (!onboarded) {
-    const onDone = (begin) => {
-      if (!begin) return go(HOME);
-      travel([{ name: 'piece', id: upcoming(1)[0].piece.id }]);
-      // 디지털피아노가 있다고 답한 사람에게는 치기 전에 연결부터 안내한다.
-      if (store.settings.piano === 'digital' && midi.status !== 'connected') setConnecting(true);
-    };
+    const onDone = (begin, answers, steps) =>
+      rewind(steps, () => {
+        store.set({ ...answers, onboarded: true });
+        if (!begin) return replace(HOME);
+        travel({ stack: [{ name: 'piece', id: upcoming(1)[0].piece.id }] });
+        // 디지털피아노가 있다고 답한 사람에게는 치기 전에 연결부터 안내한다.
+        if (store.settings.piano === 'digital' && midi.status !== 'connected') setConnecting(true);
+      });
     return html`<${Onboarding} onDone=${onDone} />`;
   }
 
@@ -188,14 +218,14 @@ function App({ saved }) {
         onConnect=${openConnect}
         onOpen=${openPiece}
         onStart=${startStep}
-        onBook=${(course) => go({ tab: 'books', course })}
-        onRecords=${() => go({ tab: 'records' })}
+        onBook=${(course) => openTab('books', course)}
+        onRecords=${() => openTab('records')}
       />`,
       books: () => html`<${BooksTab} courseId=${nav.course} onCourse=${(course) => go({ course })} onOpen=${openPiece} onStart=${startStep} />`,
       records: () => html`<${RecordsTab} onOpen=${openPiece} onPlay=${() => openPiece(upcoming(1)[0].piece.id)} />`,
       settings: () => html`<${SettingsTab} midi=${midi} onConnect=${openConnect} />`,
     };
-    screen = html`<${Shell} tab=${nav.tab} onTab=${(tab) => go({ tab })}>${(tabs[nav.tab] || tabs.home)()}<//>`;
+    screen = html`<${Shell} tab=${nav.tab} onTab=${(tab) => openTab(tab)}>${(tabs[nav.tab] || tabs.home)()}<//>`;
   }
 
   return html`${screen}${connecting && html`<${ConnectSheet} midi=${midi} onConnect=${connect} onClose=${() => setConnecting(false)} />`}`;

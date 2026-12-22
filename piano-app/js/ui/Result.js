@@ -2,6 +2,7 @@
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { PASS_SCORE } from '../engine/graders.js';
+import { barName, rangeName } from '../engine/notation.js';
 import { store } from '../store.js';
 import { Cover, IconButton, useDialog } from './parts.js';
 import { ScoreView } from './ScoreView.js';
@@ -66,17 +67,25 @@ export function Result({ result, piece, timeline, states, label, step, nextPiece
   const low = bars.find((b) => b.measure === score.worstMeasure?.measure) || bars[0];
   const weak = low.accuracy < 0.95 ? low : null;
   const [picked, setPicked] = useState(low.measure);
-  // 고른 마디와 바로 앞 마디를 보여 준다. 아래의 「ㅇ~ㅇ마디만 다시 치기」와 같은 구간이다.
-  const from = Math.max(0, picked - 1);
-  const only = { from, to: Math.min(timeline.measureCount - 1, from + 1) };
+  // 고른 마디와 바로 앞 마디를 보여 준다. 아래의 「다시 치기」와 같은 구간이다. 구간 연습이면 그 구간을 그대로 보여 준다.
+  const from = range ? range.from : Math.max(0, picked - 1);
+  const only = { from, to: range ? range.to : Math.min(timeline.measureCount - 1, from + 1) };
 
   const present = new Set(
     Object.entries(states).filter(([key]) => Number(key.split(':')[0]) >= only.from && Number(key.split(':')[0]) <= only.to).map(([, state]) => state),
   );
 
   // 막대가 좁아서, 손가락을 대고 옆으로 밀어도 고를 수 있게 한다.
+  // 위아래로 미는 것은 화면을 넘기는 동작이므로 건드리지 않는다. 가볍게 누르는 것은 막대의 onClick이 받는다.
+  const grab = useRef(null);
   const slide = (e) => {
-    if (e.type === 'pointermove' && !e.buttons) return;
+    if (e.type === 'pointerdown') {
+      grab.current = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (!e.buttons || !grab.current) return;
+    const dx = Math.abs(e.clientX - grab.current.x);
+    if (dx < 6 || dx < Math.abs(e.clientY - grab.current.y)) return;
     const middle = (el) => { const box = el.getBoundingClientRect(); return Math.abs(box.left + box.width / 2 - e.clientX); };
     const near = [...e.currentTarget.children].reduce((a, b) => (middle(b) < middle(a) ? b : a));
     setPicked(bars[[...e.currentTarget.children].indexOf(near)].measure);
@@ -88,7 +97,7 @@ export function Result({ result, piece, timeline, states, label, step, nextPiece
   if (range) forward = ['처음부터 치기', onFull];
   else if (!result.passed && onSlower) forward = ['천천히 치기', onSlower];
   else if (next && next !== step) forward = [`${piece.steps.indexOf(next) + 1}단계 시작`, onNext];
-  else if (!next && nextPiece) forward = ['다음 곡으로', onNext];
+  else if (!next) forward = nextPiece ? ['다음 곡으로', onNext] : ['연습 마치기', onClose];
 
   const rates =
     score.rhythm != null
@@ -121,12 +130,13 @@ export function Result({ result, piece, timeline, states, label, step, nextPiece
             <div class=${`bars ${score.mode}`} onPointerDown=${slide} onPointerMove=${slide}>
               ${bars.map((bar) => {
                 const percent = Math.round(bar.accuracy * 100);
-                const mark = bar === weak || bar.measure % 4 === 0;
+                const chosen = bar === weak || bar.measure === picked;
+                const number = chosen || (bar.measure % 4 === 0 && ![weak?.measure, picked].some((m) => Math.abs(bar.measure - m) === 1));
                 return html`
-                  <button type="button" class=${bar === weak ? 'low' : ''} aria-pressed=${bar.measure === picked} aria-label=${`${bar.measure + 1}번째 마디 ${percent}점`} onClick=${() => setPicked(bar.measure)}>
-                    <em>${bar === weak || bar.measure === picked ? percent : ''}</em>
+                  <button type="button" class=${bar === weak ? 'low' : ''} aria-pressed=${bar.measure === picked} aria-label=${`${barName(bar.measure)} ${percent}점`} onClick=${() => setPicked(bar.measure)}>
+                    <em>${chosen ? percent : ''}</em>
                     <i><b style=${`height:${Math.max(3, percent)}%`}></b></i>
-                    <small>${mark && !(weak && bar !== weak && Math.abs(bar.measure - weak.measure) === 1) ? bar.measure + 1 : ''}</small>
+                    <small>${number ? bar.measure + 1 : ''}</small>
                   </button>
                 `;
               })}
@@ -135,7 +145,7 @@ export function Result({ result, piece, timeline, states, label, step, nextPiece
           <${Key} mode=${score.mode} present=${present} />
           <${ScoreView} piece=${piece} timeline=${timeline} states=${states} scale=${0.86} only=${only} />
         `}
-        ${weak && !range && html`<div class="drill"><button type="button" class="btn outline" onClick=${() => onDrill(weak.measure)}><${Repeat} size=${18} />${weak.measure > 0 ? `${weak.measure}~${weak.measure + 1}마디만` : '첫 마디만'} 다시 치기</button></div>`}
+        ${weak && !range && html`<div class="drill"><button type="button" class="btn outline" onClick=${() => onDrill(weak.measure)}><${Repeat} size=${18} />${rangeName({ from: Math.max(0, weak.measure - 1), to: weak.measure })} 다시 치기</button></div>`}
       </div>
 
       <footer class="dock">

@@ -203,7 +203,7 @@ function markMisses({ notes, layer }, states) {
  *   scale?: number,                              악보 크기 비율
  *   range?: {from: number, to: number}|null,     이 마디만 연습(나머지는 흐리게)
  *   only?: {from: number, to: number}|null,      이 마디만 그리기(발췌)
- *   fit?: boolean,                               한 줄이 화면 높이에 꼭 맞게(폰 가로)
+ *   fit?: boolean,                               큰보표 한 줄이 악보 칸보다 커지지 않게
  *   strip?: boolean                              한 줄로 길게 그리기(미리보기)
  * }} props
  */
@@ -241,13 +241,16 @@ export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, d
     const measure = () => {
       const style = getComputedStyle(wrap);
       setWidth(Math.max(280, Math.floor(wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))));
-      setRoom(wrap.clientHeight);
+      setRoom(wrap.clientHeight - parseFloat(style.paddingTop));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(wrap);
     return () => observer.disconnect();
   }, []);
+
+  // 한 줄이 칸보다 크면 왼손 악보가 가려지므로 칸 높이에 맞춰 줄인다.
+  const zoom = fit && room > 0 ? Math.min(scale, room / SYSTEM_HEIGHT) : scale;
 
   const paint = () => {
     if (!drawn.current) return;
@@ -262,6 +265,9 @@ export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, d
     markMisses(drawn.current, states);
   };
 
+  /** 그 줄이 맨 위에 오는 스크롤 위치. 앞줄의 손가락 번호가 위에 비치지 않을 만큼만 올린다. */
+  const topOf = (system) => (system ? parseFloat(getComputedStyle(wrapRef.current).paddingTop) + (system * SYSTEM_HEIGHT + 4) * drawn.current.scale : 0);
+
   const placeCursor = () => {
     const cursor = cursorRef.current;
     const anchor = drawn.current && current.length ? drawn.current.notes.get(current[0]) : null;
@@ -272,27 +278,32 @@ export function ScoreView({ piece, timeline, states = NONE, current = NOTHING, d
     }
     cursor.hidden = false;
     const k = drawn.current.scale;
-    cursor.style.transform = `translate(${Math.round((anchor.x - 9) * k)}px, ${Math.round((anchor.system * SYSTEM_HEIGHT + 24) * k)}px) scale(${k})`;
+    cursor.style.transform = `translate(${Math.round((anchor.x - 9) * k)}px, ${Math.round((anchor.system * SYSTEM_HEIGHT + 8) * k)}px) scale(${k})`;
     if (anchor.system !== lastSystem.current) {
       lastSystem.current = anchor.system;
       const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      // 앞줄의 손가락 번호가 위에 비치지 않을 만큼만 올린다. 첫 줄에서는 움직이지 않는다.
-      const top = anchor.system ? parseFloat(getComputedStyle(wrapRef.current).paddingTop) + (anchor.system * SYSTEM_HEIGHT + 4) * k : 0;
-      wrapRef.current.scrollTo({ top, behavior: calm ? 'auto' : 'smooth' });
+      wrapRef.current.scrollTo({ top: topOf(anchor.system), behavior: calm ? 'auto' : 'smooth' });
     }
   };
 
   useLayoutEffect(() => {
     if (!width || vex !== 'ok') return;
-    drawn.current = drawScore(hostRef.current, piece, timeline, width, { scale: fit && room ? Math.min(1.15, room / SYSTEM_HEIGHT) : scale, only, strip });
+    drawn.current = drawScore(hostRef.current, piece, timeline, width, { scale: zoom, only, strip });
     setHeight(drawn.current.height);
     lastSystem.current = -1;
     paint();
     placeCursor();
-  }, [piece, timeline, width, scale, only?.from, only?.to, strip, fontsReady, vex, fit ? room : 0]);
+  }, [piece, timeline, width, zoom, only?.from, only?.to, strip, fontsReady, vex]);
 
   useLayoutEffect(paint, [states, current, dimHand, range]);
   useLayoutEffect(placeCursor, [current]);
+
+  // 치기 전에는 칠 자리의 첫 줄이 보이게 한다. 방금 친 표시가 남아 있으면 그 자리에 그대로 둔다.
+  useLayoutEffect(() => {
+    if (!drawn.current || strip || only || current.length || Object.keys(states).length) return;
+    const first = [...drawn.current.notes.values()].find((note) => note.measure === (range?.from ?? 0));
+    wrapRef.current.scrollTo({ top: topOf(first?.system || 0) });
+  }, [states, current, range]);
 
   return html`
     <div class=${`score-wrap ${strip ? 'strip' : ''}`} ref=${wrapRef}>

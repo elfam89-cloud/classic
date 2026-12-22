@@ -1,7 +1,6 @@
 // 처음 켰을 때: 앱 소개 한 장과 질문 세 개. 언제든 건너뛸 수 있고, 답은 설정에서 바꿀 수 있다.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
-import { store } from '../store.js';
 import { Cover, IconButton } from './parts.js';
 import { Back, Check } from './icons.js';
 import { GOALS, LEVELS, PIANOS } from './Settings.js';
@@ -20,13 +19,31 @@ export function Onboarding({ onDone }) {
   const [answers, setAnswers] = useState({ level: null, piano: null, goalMinutes: null });
   const heading = useRef(null);
   useEffect(() => {
+    window.scrollTo(0, 0);
     if (page >= 0) heading.current?.focus({ preventScroll: true });
   }, [page]);
 
+  // 질문을 넘길 때마다 브라우저 기록을 쌓아서, 기기의 '뒤로' 버튼으로 앞 질문에 돌아갈 수 있게 한다.
+  const leaving = useRef(false);
+  const steps = () => window.history.state?.ask || 0;
+  const forward = () => {
+    try {
+      window.history.pushState({ ...window.history.state, pushed: true, ask: page + 2 }, '');
+    } catch {
+      // 기록을 쓸 수 없는 환경
+    }
+    setPage(page + 1);
+  };
+  const backward = () => (steps() ? window.history.back() : setPage(page - 1));
+  useEffect(() => {
+    const onPop = () => leaving.current || setPage(steps() - 1);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const done = (start) => {
-    const picked = Object.fromEntries(Object.entries(answers).filter(([, value]) => value !== null));
-    store.set({ ...picked, onboarded: true });
-    onDone(start);
+    leaving.current = true;
+    onDone(start, Object.fromEntries(Object.entries(answers).filter(([, value]) => value !== null)), steps());
   };
 
   if (page < 0) {
@@ -40,7 +57,7 @@ export function Onboarding({ onDone }) {
           <h1>다시, <br />피아노</h1>
           <p>어릴 때 치다 만 그 피아노,<br />악보를 보며 한 단계씩 다시 쳐요.</p>
           <div class="welcome-go">
-            <button type="button" class="btn primary" onClick=${() => setPage(0)}>시작하기</button>
+            <button type="button" class="btn primary" onClick=${forward}>시작하기</button>
             <button type="button" class="text-btn" onClick=${() => done(false)}>둘러보기</button>
           </div>
         </div>
@@ -53,7 +70,7 @@ export function Onboarding({ onDone }) {
   return html`
     <div class="ask">
       <header class="bar">
-        <${IconButton} label="뒤로" onClick=${() => setPage(page - 1)}><${Back} /><//>
+        <${IconButton} label="뒤로" onClick=${backward}><${Back} /><//>
         <div class="ask-progress" role="img" aria-label=${`질문 ${QUESTIONS.length}개 중 ${page + 1}번째`}>${QUESTIONS.map((_, i) => html`<i class=${i <= page ? 'on' : ''}></i>`)}</div>
         <button type="button" class="text-btn" onClick=${() => done(false)}>건너뛰기</button>
       </header>
@@ -71,7 +88,7 @@ export function Onboarding({ onDone }) {
         </div>
       </div>
       <footer class="ask-foot">
-        <button type="button" class="btn primary" disabled=${answers[q.key] === null} onClick=${() => (last ? done(true) : setPage(page + 1))}>${last ? '첫 곡 치러 가기' : '다음'}</button>
+        <button type="button" class="btn primary" disabled=${answers[q.key] === null} onClick=${() => (last ? done(true) : forward())}>${last ? '첫 곡 치러 가기' : '다음'}</button>
       </footer>
     </div>
   `;

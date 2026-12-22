@@ -10,7 +10,7 @@ import { coachNote } from '../engine/feedback.js';
 import { input } from '../io/input.js';
 import { synth } from '../io/synth.js';
 import { store } from '../store.js';
-import { midiToSolfege } from '../engine/notation.js';
+import { barName, midiToSolfege, rangeName } from '../engine/notation.js';
 import { ScoreView } from './ScoreView.js';
 import { PianoKeys } from './PianoKeys.js';
 import { Result } from './Result.js';
@@ -52,7 +52,8 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
   // 폰에서는 악보를 조금 줄여 한 화면에 더 많이 담는다.
   const viewport = useViewport();
   const narrow = viewport.w < 600;
-  const scoreScale = (viewport.h < 500 ? 0.84 : narrow ? (viewport.h < 700 ? 0.92 : 0.98) : 1.2) * (largeScore ? 1.2 : 1);
+  const lying = viewport.h < 500 && viewport.w > viewport.h;
+  const scoreScale = (lying ? 1.15 : narrow ? (viewport.h < 700 ? 0.92 : 0.98) : viewport.h < 860 ? 1.12 : 1.2) * (largeScore ? 1.2 : 1);
 
   const [phase, setPhase] = useState('idle'); // idle | countin | playing | demo | done
   const [states, setStates] = useState({});
@@ -158,7 +159,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     });
     const { complete } = store.progress(piece);
     const pieceDone = !wasComplete && complete;
-    const note = coachNote({ score, speed: run.speed, hands: run.hands, hasBoth, range: run.range, complete });
+    const note = coachNote({ score, speed: run.speed, hands: run.hands, hasBoth, range: run.range, complete, hasNext: !!nextPiece });
 
     if (run.mode === 'tempo') {
       const final = {};
@@ -314,7 +315,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
 
   // ── 모범 연주 ──
 
-  /** pace = 원래 빠르기의 몇 배로 들려줄지 */
+  /** 악보를 들려준다. 구간 연습 중이면 그 구간만. pace = 원래 빠르기의 몇 배로 들려줄지 */
   const startDemo = (pace) => {
     synth.ensure();
     stop();
@@ -322,17 +323,19 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
     const beatSec = 60 / (piece.tempo * pace);
     const lead = 0.15;
     const begin = synth.now + lead;
-    for (const event of timeline.events) {
+    const part = cutRange(timeline, selectHands(timeline, 'both'), live.current.range);
+    for (const event of part.targets) {
       for (const n of event.notes) {
-        for (const p of n.pitches) synth.play(p, begin + n.beat * beatSec, n.beats * beatSec * 0.92, n.hand === 'rh' ? 0.75 : 0.5);
+        for (const p of n.pitches) synth.play(p, begin + event.beat * beatSec, n.beats * beatSec * 0.92, n.hand === 'rh' ? 0.75 : 0.5);
       }
     }
     Object.assign(session, {
       beatSec,
       pace,
+      targets: part.targets,
       cursor: -1,
       zero: performance.now() + (lead + synth.latency) * 1000,
-      end: timeline.totalBeats * beatSec + 0.3,
+      end: part.totalBeats * beatSec + 0.3,
       phase: 'demo',
     });
     setPhase('demo');
@@ -342,7 +345,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
   const demoFrame = () => {
     session.raf = requestAnimationFrame(demoFrame);
     const t = (performance.now() - session.zero) / 1000;
-    const events = timeline.events;
+    const events = session.targets;
     let cursor = session.cursor;
     while (cursor + 1 < events.length && events[cursor + 1].beat * session.beatSec <= t) cursor += 1;
     if (cursor !== session.cursor) {
@@ -444,7 +447,7 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
   const from = selection.firstMeasure;
   const bars = selection.measureCount;
   const playing = phase === 'countin' || phase === 'playing';
-  const here = current.length ? Number(current[0].split(':')[0]) - (phase === 'demo' ? 0 : from) : phase === 'done' ? bars : -1;
+  const here = current.length ? Number(current[0].split(':')[0]) - from : phase === 'done' ? bars : -1;
 
   const cramped = narrow && hasBoth && hands === 'both' && midi.status !== 'connected';
   // 피아노가 있다고 답했지만 연결되지 않은 사람은 진짜 피아노를 치고 있을 수 있다.
@@ -455,15 +458,15 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
   else if (phase === 'playing' && mode === 'wait') {
     const target = selection.targets[progress];
     status = target && html`<b>${target.notes.map((n) => `${hasBoth ? `${HAND_NAMES[n.hand]} ` : ''}${n.pitches.map(midiToSolfege).join(' ')}`).join(', ')}</b>`;
-  } else if (phase === 'playing') status = html`<b>${from + Math.max(0, here) + 1}번째 마디</b>, ${label.meta}`;
-  else if (silent) status = '들어온 음이 없어요. 화면 건반을 눌러 주세요';
-  else if (unheard) status = '화면 건반을 눌러 주세요';
+  } else if (phase === 'playing') status = html`<b>${barName(from + Math.max(0, here))}</b>, ${label.meta}`;
+  else if (silent) status = `들어온 음이 없어요. ${midi.status === 'connected' ? '케이블과 전원을 확인해 주세요' : '화면 건반으로 쳐 보세요'}`;
+  else if (unheard) status = '시작을 누르고 화면 건반으로 쳐요';
   else if (cramped) status = '폰을 가로로 돌리면 건반이 커져요';
   else if (mode === 'wait') status = '칠 때까지 악보가 기다려요';
   else status = `${COUNT_WORDS.slice(0, timeline.beatsPerMeasure).join(', ')}을 세고 시작해요`;
 
   const dimHand = hasBoth && hands !== 'both' ? (hands === 'rh' ? 'lh' : 'rh') : null;
-  const rangeText = range && (range.from === range.to ? `${range.from + 1}번째 마디만` : `${range.from + 1}~${range.to + 1}마디만`);
+  const rangeText = range && rangeName(range);
 
   let about = '연습 단계에 없는 설정이에요. 기록에는 남지만 단계 완료에는 들어가지 않아요.';
   if (range) about = `${rangeText} 연습하는 중이에요. 단계 완료에는 들어가지 않아요.`;
@@ -487,12 +490,13 @@ export function Practice({ piece, stepId, listen = false, midi, onClose, onNextP
         </div>
         <${IconButton} label="연습 설정" aria-haspopup="dialog" onClick=${() => { stop(); setSheet(true); }}><${Sliders} /><//>
         <div class="p-progress" aria-hidden="true">
-          ${Array.from({ length: phase === 'demo' ? timeline.measureCount : bars }, (_, i) => html`<i class=${i < here ? 'on' : i === here ? 'at' : ''}></i>`)}
+          ${Array.from({ length: bars }, (_, i) => html`<i class=${i < here ? 'on' : i === here ? 'at' : ''}></i>`)}
         </div>
       </header>
 
       <div class="stage">
-        <${ScoreView} piece=${piece} timeline=${timeline} states=${states} current=${current} dimHand=${phase === 'demo' ? null : dimHand} scale=${scoreScale} fit=${viewport.h < 500} range=${phase === 'demo' ? null : range} />
+        <${ScoreView} piece=${piece} timeline=${timeline} states=${states} current=${current} dimHand=${phase === 'demo' ? null : dimHand} scale=${scoreScale} fit=${true} range=${range} />
+        ${silent && html`<p class="no-notes" aria-hidden="true">${status}</p>`}
         ${count !== null && html`<div class="count" aria-live="assertive"><span key=${count}>${COUNT_WORDS[count - 1] || count}</span></div>`}
       </div>
 

@@ -1,31 +1,33 @@
 // 연주가 끝난 뒤의 짧은 코멘트. 잘한 점이나 가장 고칠 점 하나를 제목으로, 바로 해 볼 수 있는 방법 하나를 설명으로 준다.
 // 지금은 정해진 규칙으로 고른다. AI 선생님은 서버가 붙는 다음 단계에서 이 자리를 대신한다.
 
+import { barName } from './notation.js';
+
 /**
- * range = 구간 연습이면 그 마디 범위, complete = 이번 연주까지 포함해 곡의 모든 단계를 끝냈는가
- * @param {{score: object, speed: number, hands: 'both'|'rh'|'lh', hasBoth: boolean, range?: object|null, complete?: boolean}} run
+ * range = 구간 연습이면 그 마디 범위, complete = 이번 연주까지 포함해 곡의 모든 단계를 끝냈는가, hasNext = 아직 안 끝낸 다른 곡이 있는가
+ * @param {{score: object, speed: number, hands: 'both'|'rh'|'lh', hasBoth: boolean, range?: object|null, complete?: boolean, hasNext?: boolean}} run
  * @returns {{title: string, detail: string}}
  */
 export function coachNote({ score, ...run }) {
   return score.mode === 'wait' ? waitNote(score, run) : tempoNote(score, run);
 }
 
-// 「3마디」는 '마디 세 개'로도 읽히므로 차례를 말할 때는 항상 「3번째 마디」라고 쓴다.
-const bar = (worst) => `${worst.measure + 1}번째 마디`;
+const bar = (worst) => barName(worst.measure);
 const JOIN = '이제 처음부터 이어서 쳐 보세요.';
 
 function waitNote(score, { range }) {
   if (score.pitch === 100) return { title: '한 번도 틀리지 않았어요', detail: range ? JOIN : '음은 다 익혔어요. 이제 메트로놈에 맞춰 천천히 쳐 보세요.' };
   if (score.pitch >= 90) return { title: `${bar(score.worstMeasure)}부터 다시 보세요`, detail: '거의 다 한 번에 찾았어요. 막혔던 음은 건반에 뜨는 손가락 번호를 따라 쳐 보세요.' };
-  if (score.pitch >= 70) return { title: '음을 거의 다 찾았어요', detail: `${bar(score.worstMeasure)}에서 가장 많이 헤맸어요. 그 마디만 두세 번 반복해 보세요.` };
-  return { title: '끝까지 다 찾아냈어요', detail: '지금은 속도보다 자리를 익히는 때예요. 다음 단계가 어려우면 돌아와서 한 번 더 치세요.' };
+  if (score.pitch >= 70) return { title: '음을 대부분 한 번에 찾았어요', detail: `${bar(score.worstMeasure)}에서 가장 많이 헤맸어요. 그 마디만 두세 번 반복해 보세요.` };
+  return { title: '끝까지 다 찾아냈어요', detail: `지금은 속도보다 자리를 익히는 때예요. ${range ? '이 구간을 한두 번 더 쳐 보세요.' : '다음 단계가 어려우면 돌아와서 한 번 더 치세요.'}` };
 }
 
-function perfectDetail({ speed, hands, hasBoth, range, complete }) {
+function perfectDetail({ speed, hands, hasBoth, range, complete, hasNext = true }) {
   if (range) return JOIN;
   if (hasBoth && hands !== 'both') return speed < 1 ? '다음 단계로 넘어가도 좋아요.' : '이제 양손으로 합쳐 보세요.';
   if (speed < 1) return '다음 단계로 넘어가도 좋아요.';
-  return complete ? '원래 빠르기로 완성했어요. 다음 곡으로 넘어가도 좋아요.' : '원래 빠르기로 쳤어요. 남은 단계도 이어서 해 보세요.';
+  if (!complete) return '원래 빠르기로 쳤어요. 남은 단계도 이어서 해 보세요.';
+  return hasNext ? '원래 빠르기로 완성했어요. 다음 곡으로 넘어가도 좋아요.' : '첫걸음의 곡을 모두 끝냈어요. 좋아하는 곡을 골라 다시 쳐 보세요.';
 }
 
 function tempoNote(score, run) {

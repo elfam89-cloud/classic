@@ -2,6 +2,7 @@
 
 import { html, useState } from '../lib.js';
 import { describeStep, findPiece } from '../data/pieces.js';
+import { rangeName } from '../engine/notation.js';
 import { dayKey, store } from '../store.js';
 import { Cover, IconButton, minutes } from './parts.js';
 import { Back, Next, Play } from './icons.js';
@@ -16,7 +17,7 @@ function Runs({ runs, onOpen }) {
         const piece = findPiece(run.pieceId);
         if (!piece) return null;
         const name = describeStep(piece, run).title;
-        const part = run.range ? `, ${run.range.from + 1}~${run.range.to + 1}마디` : '';
+        const part = run.range ? `, ${rangeName(run.range)}` : '';
         return html`
           <li key=${run.at}>
             <button type="button" class="song-row" onClick=${() => onOpen(piece.id)}>
@@ -56,7 +57,7 @@ export function RecordsTab({ onOpen, onPlay }) {
     <dl class="totals">
       <div><dt>${thisMonth ? '이번 달 연습' : `${month.m + 1}월 연습`}</dt><dd>${total}<small>분</small></dd></div>
       <div><dt>연습한 날</dt><dd>${practiced.length}<small>일</small></dd></div>
-      <div><dt>연속 연습</dt><dd>${store.streak()}<small>일</small></dd></div>
+      ${thisMonth && html`<div><dt>연속 연습</dt><dd>${store.streak()}<small>일</small></dd></div>`}
     </dl>
 
     <div class="records-grid">
